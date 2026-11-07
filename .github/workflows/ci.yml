@@ -67,6 +67,8 @@ jobs:
       - name: Independent evaluator positive and negative controls
         if: matrix.image == 'gcc:16.2.0-trixie'
         run: python tests/integration_evaluations.py --output reports/evaluation-controls.json
+      - name: Real port, differential checks and mutation controls
+        run: python tests/integration_porting.py --sanitize --output reports/porting-controls.json
       - name: Upload evidence
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

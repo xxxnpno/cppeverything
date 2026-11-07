@@ -1,6 +1,6 @@
 # cppeverything
 
-**Help AI coding agents use the newest verified C++ — with modules, real builds and evidence.**
+**Help AI agents build and port software to current C++ — with modules, real builds and evidence.**
 
 [![CI](https://github.com/xxxnpno/cppeverything/actions/workflows/ci.yml/badge.svg)](https://github.com/xxxnpno/cppeverything/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
@@ -10,6 +10,11 @@ Agents often reach for headers, macros and familiar older patterns, even when a
 newer compiler can express the design better. cppeverything gives them a portable
 skill, Codex and Claude Code plugin packages, a runnable C++26 module starter and tools that check
 what the selected compiler actually supports.
+
+For existing software, it also provides a behavioral porting workflow: compare
+the original and replacement on exact CLI results, then collect repeated paired
+measurements. The [Python-to-C++ ledger case study](docs/porting.md) is executable,
+with an explicit contract, 74 cases and controls that reject broken C++ ports.
 
 The priority is **the newest useful implemented features**. Start with current GCC,
 compare released and trunk builds when relevant, and use verified reflection,
@@ -38,7 +43,26 @@ is the newest capable compiler, C++26, named modules and application code withou
 preprocessor directives. Language and implementation choices should follow the
 software's requirements, verified toolchain support and measured performance.
 
-## Try it
+## Port existing software
+
+```sh
+python cppe.py port example ../ledger --agent codex
+python cppe.py verify ../ledger
+python cppe.py verify ../ledger --build-type Release
+python cppe.py port check ../ledger/port.json --output reports/ledger-check.json
+python cppe.py port bench ../ledger/port.json --runs 11 --warmup 2 --output reports/ledger-timing.json
+```
+
+The generated project includes the Python original, a C++26 module port, a
+behavioral contract and independently calculated fixtures. It covers strict
+parsing, prefix overflow, stable ordering, owned results and binary stdio on
+Windows/Linux. Timings include startup and I/O; they describe this workload.
+Use your own manifest and corpus for a real program. See
+[porting guide](skills/cpp26/references/porting.md),
+[native boundaries](skills/cpp26/references/boundaries.md) and
+[concurrency](skills/cpp26/references/concurrency.md).
+
+## Create a new project
 
 Requires Python 3.11+. No `pip install` is needed for the CLI.
 
@@ -123,6 +147,9 @@ Example prompt after installation:
 | Command | Observable result |
 | --- | --- |
 | `features` | Search 19 source-backed recipes, with exact syntax, flags, caveats and primary references |
+| `port example` | Generate an inspectable Python-to-C++ ledger port and 74-case contract |
+| `port check` | Compare exact stdout/stderr bytes and exit status against the original and golden cases |
+| `port bench` | Require correctness, then collect raw paired process timings and artifact fingerprints |
 | `doctor` | Compile/link/run evidence for the catalog plus import std and named modules |
 | `compare` | Rank supplied GCC installations by required-profile success, verified feature count and version |
 | `init` | Create a named C++26 module project in an empty directory |
@@ -222,11 +249,14 @@ selection, `import std`, no application preprocessing and executable checks.
 python -m unittest discover -s tests -v
 python cppe.py lint . --strict
 python tests/integration_evaluations.py
+python tests/integration_porting.py --sanitize
 ```
 
 CI runs Python tests, a pinned GCC release, a moving latest image, all recipes that
 passed discovery in a combined CMake profile, Debug/Release, Linux ASan/UBSan and
-independent evaluator controls. An opt-in
+independent evaluator controls, and the ledger port's differential/mutation checks.
+The ledger is checked in Debug, Release and Linux ASan/UBSan profiles. Shared-CI
+timings are diagnostic and never a speed threshold. An opt-in
 [GCC trunk workflow](.github/workflows/trunk.yml) builds official source and saves
 the exact revision with its probe evidence. The
 [trunk guide](docs/tooling.md#testing-gcc-trunk) explains the cost and reproduction.

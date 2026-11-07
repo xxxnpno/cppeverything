@@ -1,6 +1,6 @@
 ---
 name: cpp26
-description: Design, generate, modernize and review C++26 code using the newest verified GCC capabilities, named modules and import std. Use for GCC module projects, feature/toolchain selection and removal of application macros or headers. Preserve an existing project's explicitly chosen compiler and compatibility requirements.
+description: Design, generate, port, modernize and review C++26 code using verified current GCC capabilities, named modules and import std. Use for native ports, behavior/performance comparisons, GCC module projects and feature/toolchain selection. Preserve explicitly chosen compiler and compatibility requirements.
 license: MIT
 ---
 
@@ -28,6 +28,9 @@ review, diagnose or optimize path. Load only the guides the task needs:
 | Templates / borrowing / forwarding / conversions | [Generic code](references/generic-code.md) |
 | Build failure | [Diagnostics](references/diagnostics.md) |
 | Measured optimization | [Performance](references/performance.md) |
+| Port from Python/Rust/JavaScript or replace a program | [Porting and differential checks](references/porting.md) |
+| Native extension / C ABI / platform wrapper | [Boundaries and deployment](references/boundaries.md) |
+| Threads / callbacks / cancellation / shutdown | [Concurrency](references/concurrency.md) |
 
 ## Select the toolchain
 
@@ -92,6 +95,18 @@ For exact modern syntax, use the runnable examples under `assets/probes/`:
 `reflection.cpp` implements enum-to-name with reflection/expansion statements;
 `contracts.cpp` preserves external validation; `inplace_vector.cpp` tests capacity
 failure. Other files match the feature names listed by `doctor --help`.
+
+## Port an existing program
+
+Read [porting](references/porting.md) before translating behavior. Define the
+input/output, numeric, failure and ownership contract, then choose a useful port
+boundary from actual workload evidence. `port check <manifest>` compares exact
+stdio bytes and exit status with golden expectations; `port bench <manifest>`
+checks all cases before collecting paired process timings. Preserve the manifest,
+fixtures, source revision and raw report. These checks cover finite CLI cases;
+use product-specific tests for side effects, services and foreign-runtime calls.
+`port example <empty-directory>` generates an executable Python-to-C++ ledger
+case study with its contract and 74 behavioral cases.
 
 ## Generate or verify
 

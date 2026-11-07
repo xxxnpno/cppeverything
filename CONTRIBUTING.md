@@ -26,3 +26,10 @@ the result. These are grader checks, not a measured agent-quality score.
 Document the exact compiler, target, flags, commands and observed result in a PR.
 Do not publish a model improvement percentage without the controlled evaluation
 records described in `evals/README.md`. Keep all public content in English.
+
+For porting/measurement changes run `python tests/integration_porting.py` (plus
+`--sanitize` on supported Linux). Both C++ mutations must build and be rejected,
+and the restored implementation must pass. Preserve byte-level comparisons,
+reference expectations, failure precedence and timing validity. Extend the
+behavioral contract and independent fixtures when adding functionality. Changes
+to benchmark results are evidence to investigate, not an automatic CI speed gate.

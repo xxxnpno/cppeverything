@@ -24,3 +24,10 @@ changes generate a fresh project with `cppe.py init`, run strict lint, then veri
 Debug and Release. CI also checks Linux ASan/UBSan. If that layer cannot run locally,
 say so and check CI. Changes to packaging must test the copied skill's entry point.
 Keep fixtures/evidence free of credentials and machine-specific private paths.
+
+For porting/execution changes preserve exact binary stdout/stderr and exit
+semantics, independent expectations, bounded output and the distinction between
+mismatch and invalid reference/setup. Run tests/integration_porting.py; its
+ordering and partial-output C++ mutations must compile and be rejected. Linux
+CI also checks all ledger cases under ASan/UBSan. Performance ratios require
+passing/stable results and unchanged selected artifacts; shared CI is no speed gate.

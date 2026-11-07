@@ -1,0 +1,65 @@
+{
+  "research_date": "2026-11-07",
+  "scope": "Primary implementation documentation inspected to design behavioral porting and measurement workflows",
+  "sources": [
+    {
+      "repository": "simdjson/simdjson",
+      "path": "README.md",
+      "blob_sha": "09b78ebba8bc64ff258c4ce6d51da4101dc7a9bf",
+      "url": "https://github.com/simdjson/simdjson/blob/master/README.md",
+      "decision": "Preserve validation and runtime portability when improving parser performance."
+    },
+    {
+      "repository": "fastfloat/fast_float",
+      "path": "README.md",
+      "blob_sha": "73a2b85078a438ce11c4f87062ab3475e600dc3b",
+      "url": "https://github.com/fastfloat/fast_float/blob/main/README.md",
+      "decision": "Define numeric grammar and rounding instead of replacing number conversion mechanically."
+    },
+    {
+      "repository": "ada-url/ada",
+      "path": "README.md",
+      "blob_sha": "0d82f06cc37129d39208d6e78e662f644d9e38eb",
+      "url": "https://github.com/ada-url/ada/blob/main/README.md",
+      "decision": "Choose and test the required URL compatibility standard instead of assuming all parsers agree."
+    },
+    {
+      "repository": "google/benchmark",
+      "path": "docs/user_guide.md",
+      "blob_sha": "5e935123ec7bddb840c46f7c7d81005de3f97d47",
+      "url": "https://github.com/google/benchmark/blob/main/docs/user_guide.md",
+      "decision": "Retain repeated raw samples, warm-up policy and paired order; use a suitable in-process harness for kernels."
+    }
+  ],
+  "additional_primary_sources": [
+    {
+      "url": "https://www.sqlite.org/testing.html",
+      "decision": "Combine comparison with independent expected cases and distinct testing techniques."
+    },
+    {
+      "url": "https://github.com/sharkdp/hyperfine",
+      "decision": "Process startup/cache conditions and raw exported samples matter; this runner measures a declared CLI contract."
+    },
+    {
+      "url": "https://llvm.org/docs/LibFuzzer.html",
+      "decision": "Distinguish finite seeded generation from coverage-guided native fuzzing."
+    },
+    {
+      "url": "https://docs.python.org/3/reference/expressions.html",
+      "decision": "Preserve negative division/remainder and source numeric semantics."
+    },
+    {
+      "url": "https://doc.rust-lang.org/reference/expressions/operator-expr.html",
+      "decision": "Preserve checked/wrapping/panic behavior rather than translating to unchecked signed arithmetic."
+    },
+    {
+      "url": "https://tc39.es/ecma262/multipage/ecmascript-data-types-and-values.html",
+      "decision": "Account for Number/BigInt and UTF-16 semantics in ports."
+    },
+    {
+      "url": "https://learn.microsoft.com/en-us/cpp/c-runtime-library/reference/setmode",
+      "decision": "Use a narrow Windows CRT binary-I/O adapter and test control bytes."
+    }
+  ],
+  "limitations": "Inspection is not an independent benchmark of these projects. No source code or corpus was copied."
+}

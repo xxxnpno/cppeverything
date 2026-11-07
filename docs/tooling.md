@@ -5,6 +5,21 @@ use `<project>/.agents/skills/cpp26/scripts/cppe.py` (or `.claude/skills/...`).
 Python 3.11+ is the only Python runtime requirement; no packages are imported
 outside the standard library. CMake/Ninja and GCC are separate native tools.
 
+## Behavioral ports and measurements
+
+Use `port example <empty-directory>` to generate the complete ledger case study.
+Use `port check <manifest> --output <report>` to compare exact stdio/exit behavior
+and `port bench <manifest> --runs 11 --warmup 2 --output <report>` for
+correctness-gated paired process measurements. Both accept `--json` and an
+explicit `--candidate <executable>` override. See the
+[walkthrough](porting.md) and the self-contained
+[manifest/execution reference](../skills/cpp26/references/porting.md).
+
+This interface executes the declared commands and captures bounded binary output.
+It compares finite CLI cases; use application tests for other effects. Reports
+record failed/blocked cases as well as successful checks, and suppress ratios
+when correctness, repeat stability or selected-artifact consistency fails.
+
 ## Codex and Claude packaging
 
 Codex loads the portable `plugin.json` and the `.agents/plugins/marketplace.json`

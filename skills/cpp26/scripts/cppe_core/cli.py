@@ -11,6 +11,8 @@ from .catalog import FEATURES, search_features
 from .probes import doctor, rank
 from .verify import verify
 from .evaluation import TASKS, prepare, evaluate
+from .case_study import ledger_example
+from .porting import run_port
 from .scaffold import init_project, install_skill
 
 
@@ -43,6 +45,20 @@ def main(argv: list[str] | None = None) -> int:
         command.add_argument("--timeout", type=int, default=180, help="Timeout per subprocess in seconds")
         command.add_argument("--json", action="store_true")
         command.add_argument("--output", help="Save the evidence as JSON")
+    command = commands.add_parser("port", help="Compare behavior and measure an existing program and its replacement")
+    ports = command.add_subparsers(dest="port_command", required=True)
+    example = ports.add_parser("example", help="Generate the complete Python-to-C++ ledger case study")
+    example.add_argument("path")
+    example.add_argument("--agent", choices=["codex", "claude", "portable"])
+    for name in ("check", "bench"):
+        port = ports.add_parser(name, help="Compare exact CLI behavior" if name == "check" else "Check behavior before paired process benchmarks")
+        port.add_argument("manifest")
+        port.add_argument("--candidate", help="Override only the candidate executable path, keeping its fixed arguments")
+        if name == "bench":
+            port.add_argument("--runs", type=int, default=7)
+            port.add_argument("--warmup", type=int, default=1)
+        port.add_argument("--json", action="store_true")
+        port.add_argument("--output", help="Save all case outcomes, fingerprints and raw timing evidence")
     command = commands.add_parser("eval", help="Prepare or independently grade an agent task workspace")
     evaluations = command.add_subparsers(dest="eval_command", required=True)
     evaluations.add_parser("list", help="List available artifact-evaluation tasks")
@@ -89,6 +105,20 @@ def main(argv: list[str] | None = None) -> int:
     try:
         if hasattr(args, "timeout") and args.timeout <= 0:
             raise ValueError("--timeout must be positive")
+        if args.command == "port":
+            if args.port_command == "example":
+                print(json.dumps(ledger_example(Path(args.path), args.agent), indent=2))
+                return 0
+            report = run_port(Path(args.manifest), benchmark=args.port_command == "bench",
+                              runs=getattr(args, "runs", 7), warmup=getattr(args, "warmup", 1),
+                              candidate=args.candidate, log=None if args.json else print)
+            emit(report, args.output, args.json)
+            if not args.json:
+                print(f"Port evidence: {report['status']}")
+                for row in report["benchmarks"]:
+                    if row.get("reference_over_candidate_median_ratio") is not None:
+                        print(f"  {row['id']}: reference/candidate median ratio = {row['reference_over_candidate_median_ratio']:.3f}")
+            return report["exit_code"]
         if args.command == "eval":
             if args.eval_command == "list":
                 for name, required in TASKS.items():

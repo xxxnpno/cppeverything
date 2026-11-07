@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.3.0 — 2026-11-07
+
+- Add byte-preserving differential process checks with explicit golden expectations,
+  bounded output, timeouts, exit-status semantics and selected-artifact provenance.
+- Add correctness-gated paired process measurements with checked warm-ups/samples,
+  AB/BA order, raw observations and descriptive dispersion. Suppress invalid ratios.
+- Supply a complete Python-to-C++ ledger port with 74 expected cases, sized
+  workloads, owned module results, explicit error precedence and Windows binary I/O.
+- Rebuild and reject real C++ ordering/partial-output mutations, then restore and
+  recheck the correct implementation. Exercise Debug/Release/Linux ASan/UBSan in CI.
+- Add source-backed porting, native ABI/ownership, concurrency and deployment
+  guidance, with inspected project identities and decisions recorded separately.
+- Keep the workflow available after skill-only installation; add a shared-policy
+  Claude port command without global hooks or extra host requirements.
+
 ## 0.2.0 — 2026-11-07
 
 - Inspect additional C++/agent-skill projects and record source identities/design decisions.

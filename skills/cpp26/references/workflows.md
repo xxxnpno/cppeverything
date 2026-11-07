@@ -21,6 +21,12 @@ with normal checking and ignored checking to preserve input-validation behavior.
 
 ## Modify or migrate existing code
 
+For a port across languages or a replacement program, start with
+[porting.md](porting.md). Establish the observable contract and a baseline before
+translating. Use `port check` for CLI equivalence and `port bench` for paired
+process measurements after correctness. Follow [boundaries.md](boundaries.md)
+for native extensions/ABIs and [concurrency.md](concurrency.md) for worker lifetime.
+
 Inspect the current build, module ownership and callers before changing an API.
 Treat textual C/OS dependencies as explicit integration boundaries. Build-selected
 implementation units keep platform macros out of domain modules. Do not spread
@@ -69,6 +75,9 @@ Use `performance.md` to define the workload, collect a Release baseline and
 inspect the actual bottleneck. Preserve failure semantics. Record raw repeated
 measurements and environment details. Algorithm/data-layout changes precede
 unmeasured casts, forced moves, global native-CPU flags or fast-math switches.
+For an end-to-end CLI comparison, `port bench` saves raw AB/BA samples and checks
+every measured result. It includes startup and capture overhead; use an
+in-process benchmark when that is the product's relevant boundary.
 
 ## Report completion
 

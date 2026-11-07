@@ -20,3 +20,18 @@ Run Debug behavior checks, Release behavior checks and appropriate sanitizers.
 ASan/UBSan do not establish race freedom; use a separate TSan configuration for
 concurrent code where supported. Sanitized timings are not production timings.
 No measured speedup may be claimed when no meaningful benchmark has been run.
+
+For a complete CLI workload, `port bench` from [porting.md](porting.md) performs
+correctness checks first, alternates paired command order and records raw samples
+with fingerprints. It measures process wall time including startup and pipe
+capture. It does not measure peak memory, CPU cycles, kernel-only time or tail
+latency under production load. In particular, interpreter startup may dominate a
+small Python-vs-native CLI workload; identify that effect when interpreting it.
+
+Use [Google Benchmark](https://github.com/google/benchmark/blob/main/docs/user_guide.md)
+for a suitable in-process harness and
+[Hyperfine](https://github.com/sharkdp/hyperfine) for broader process benchmarking.
+The toolkit's paired runner deliberately couples each measurement with the
+behavioral contract. It does not implement every facility of either project.
+Treat raw measurements on shared CI as diagnostic evidence. Repeat controlled
+measurements on the intended hardware before publishing a product speed claim.

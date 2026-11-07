@@ -1,5 +1,5 @@
 [scan]
-roots = ["skills/cpp26/assets/starter/src", "skills/cpp26/assets/starter/tests", "skills/cpp26/assets/probes", "skills/cpp26/assets/evaluations"]
+roots = ["skills/cpp26/assets/starter/src", "skills/cpp26/assets/starter/tests", "skills/cpp26/assets/probes", "skills/cpp26/assets/evaluations", "skills/cpp26/assets/ports"]
 
 [policy]
-allow_preprocessor = []
+allow_preprocessor = ["skills/cpp26/assets/ports/ledger/src/platform_windows.cpp"]
