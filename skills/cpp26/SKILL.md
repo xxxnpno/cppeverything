@@ -47,6 +47,24 @@ packaging defect or compiler bug. Do not invent syntax, mark all failures as
   and `import std;`, without `#include`, `#define`, `#ifdef` or `#pragma`.
   Modules and `import std` originate in earlier standards; they remain the C++26
   profile's foundation. The compiler/library can use preprocessing internally.
+- Use explicit trailing return types for named functions: `auto function(...) -> Result`.
+  Write the program entry point as `auto main() -> int` (or the `argc`/`argv`
+  variant). Its declared return type must be `int`; `std::int32_t` works only on
+  implementations where it aliases `int`, so it is not the portable default.
+  Omit a redundant final `return 0;` in `main`: reaching its closing brace means
+  success. Preserve explicit error/test-result returns. This special rule does
+  not permit falling off the end of an ordinary non-void value-returning function.
+  Choose fixed-width integers when the data contract requires a width, rather than
+  replacing every `int` mechanically. These syntax conventions do not imply a
+  performance improvement. See [function and integer conventions](references/idioms.md#functions-main-and-integer-types).
+- Name template parameters by their role: `Element`, `Range`, `Callable`,
+  `Predicate`, `Enum`, `Representation`, `Capacity`, `Index`; use plural names for
+  packs such as `ValueTypes`. Avoid unexplained `T`, `C`, `R`, numbered variants,
+  and library-internal reserved identifiers in new project code. Use standard
+  concepts for the operations actually required; keep constraints minimal and
+  preserve ownership/value-category semantics. Read
+  [generic code and review traps](references/generic-code.md) for templates and
+  for reviews involving forwarding, views, casts or automatic modernization.
 - Prefer values, RAII, explicit ownership, concepts where constraints help,
   `std::span`/`std::string_view` for borrowed inputs and `std::expected` for
   recoverable failures. Prove that borrowed data outlives its uses. Views do not

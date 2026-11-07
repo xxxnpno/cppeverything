@@ -1,0 +1,23 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "cppeverything",
+  "version": "0.1.1",
+  "description": "Compiler-grounded C++26: newest verified GCC features, modules, probes and build evidence.",
+  "author": { "name": "xxxnpno" },
+  "repository": "https://github.com/xxxnpno/cppeverything",
+  "license": "MIT",
+  "keywords": ["cpp26", "gcc", "modules", "reflection", "agent-skills"],
+  "extensions": {
+    "com.openai": {
+      "interface": {
+        "displayName": "CppEverything",
+        "shortDescription": "Write current C++ with modules and compiler evidence.",
+        "developerName": "xxxnpno",
+        "category": "Productivity",
+        "defaultPrompt": [
+          "Use CppEverything to implement and verify this C++26 module project."
+        ]
+      }
+    }
+  }
+}

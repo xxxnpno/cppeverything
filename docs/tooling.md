@@ -5,6 +5,23 @@ use `<project>/.agents/skills/cpp26/scripts/cppe.py` (or `.claude/skills/...`).
 Python 3.11+ is the only Python runtime requirement; no packages are imported
 outside the standard library. CMake/Ninja and GCC are separate native tools.
 
+## Codex and Claude packaging
+
+Codex loads the portable `plugin.json` and the `.agents/plugins/marketplace.json`
+catalog. Claude uses `.claude-plugin/plugin.json` and its marketplace. Both expose
+the same `skills/cpp26/` implementation and conventions; neither requires a
+separate copy of the guidance. The `install --agent codex` command is a skill-only
+alternative to installing the whole plugin.
+
+For a Codex CLI that supports plugin commands, add the repository marketplace
+and then `codex plugin add cppeverything@cppeverything`. For local development,
+`codex plugin marketplace add /absolute/path/to/cppeverything` selects the working
+copy. `codex plugin list --marketplace cppeverything --available --json` checks
+discovery. Discovery validates package loading; it is not a model-quality test or
+proof that a running chat has invoked the skill. Follow the
+[official packaging documentation](https://developers.openai.com/plugins/build/plugins)
+for the installation surfaces available in your client.
+
 ## Capability evidence
 
 ```sh

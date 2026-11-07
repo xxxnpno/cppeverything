@@ -8,7 +8,7 @@
 
 Agents often reach for headers, macros and familiar older patterns, even when a
 newer compiler can express the design better. cppeverything gives them a portable
-skill, a Claude Code plugin, a runnable C++26 module starter and tools that check
+skill, Codex and Claude Code plugin packages, a runnable C++26 module starter and tools that check
 what the selected compiler actually supports.
 
 The priority is **the newest useful implemented features**. Start with current GCC,
@@ -72,11 +72,26 @@ the Docker volume example. Native Windows GCC/MinGW is also usable; see
 
 | Agent | Installation | Entry point |
 | --- | --- | --- |
-| Codex | `python cppe.py install --project /path/to/project --agent codex` | Project-local `.agents/skills/cpp26/SKILL.md` |
+| Codex plugin | Commands below, or the repository marketplace in the Plugins Directory | Bundled `cpp26` skill |
+| Codex skill only | `python cppe.py install --project /path/to/project --agent codex` | Project-local `.agents/skills/cpp26/SKILL.md` |
 | Claude Code skill | `python cppe.py install --project /path/to/project --agent claude` | Project-local `.claude/skills/cpp26/SKILL.md` |
 | Claude Code plugin | Commands below | `/cppeverything:cpp26` |
 | Other skill-aware agents | Copy `skills/cpp26/` to the agent's documented skill location | `SKILL.md` |
 | Any coding agent | Ask it to read `skills/cpp26/SKILL.md` in a checkout | Explicit prompt |
+
+In a Codex CLI with plugin commands:
+
+```sh
+codex plugin marketplace add xxxnpno/cppeverything
+codex plugin add cppeverything@cppeverything
+```
+
+The portable root `plugin.json` packages the same `skills/cpp26/` directory.
+The repository catalog is `.agents/plugins/marketplace.json`. Supported desktop
+clients can also install from that source through their Plugins Directory.
+See [the official packaging documentation](https://developers.openai.com/plugins/build/plugins).
+The repository provides the package and catalog; it is not a listing in the
+universal public Plugins Directory.
 
 In Claude Code:
 
@@ -134,6 +149,16 @@ The [complete starter](skills/cpp26/assets/starter) separates interface,
 implementation and consumers. It validates integer input, checks overflow before
 addition and tests behavior in both Debug and Release. Project code has no
 preprocessor directives; compiler and standard-library internals may use them.
+
+The skill also defines syntax conventions: named functions use explicit trailing
+return types, the entry point is `auto main(...) -> int`, and main omits a redundant
+final `return 0;`. The implicit zero-success rule belongs to main; ordinary
+non-void value-returning functions must still return their result. Fixed-width
+integers are selected from the data contract, rather than substituted blindly.
+Template parameters use role names such as `Element`, `Range`, `Enum` and
+`ValueTypes`. [Generic-code guidance](skills/cpp26/references/generic-code.md)
+also covers concepts, forwarding, view lifetimes, numeric conversions and
+unnecessary abstraction.
 
 The [feature recipes](skills/cpp26/assets/probes) contain runnable reflection-based
 enum names, contracts with independent input validation, inplace_vector capacity

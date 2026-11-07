@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.1 — 2026-11-07
+
+- Add a portable Codex plugin manifest and repository marketplace for the shared skill.
+- Define trailing-return, main's implicit-success and integer-type conventions in
+  the skill, and apply them to the C++ assets and generated probes.
+- Use descriptive template parameters and add sourced generic-code review guidance.
+- Guard the CLI's argument-reservation calculation for the permitted argc=0 case.
+
 ## 0.1.0 — 2026-11-07
 
 - Portable cpp26 agent skill and Claude Code plugin/marketplace manifests.

@@ -15,6 +15,9 @@ side effects. Existing destinations must never be overwritten implicitly.
 Before changes to module/toolchain behavior, read `skills/cpp26/SKILL.md` and its
 relevant reference. Check real compiler diagnostics and the owning official docs.
 Prefer modern capabilities rather than silently degrading to old syntax.
+Follow the skill's trailing-return, `main` and integer-type conventions in all
+C++ assets and generated probe sources. Keep those conventions in the skill so
+installed copies guide new code as well as the reference examples.
 
 For tooling changes run `python -m unittest discover -s tests -v`. For C++/template
 changes generate a fresh project with `cppe.py init`, run strict lint, then verify

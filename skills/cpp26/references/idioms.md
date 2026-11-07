@@ -1,5 +1,39 @@
 # Choose modern features for a reason
 
+## Functions, main and integer types
+
+Use explicit trailing return types for named functions, including the entry point:
+
+```cpp
+import std;
+
+auto main() -> int {
+    std::println("Hello, modules");
+}
+```
+
+Use `auto main(int argc, char* argv[]) -> int` when arguments are needed. The
+`auto` here introduces an explicit trailing return type; bare `auto main()` with
+a deduced result is not valid. The required result type of `main` is `int`.
+`std::int32_t` is an optional exact-width alias and is not required to name `int`.
+It can be used for main only when it is actually the same type as `int`, which
+provides no extra guarantee for the exit-status contract.
+
+Reaching the end of `main` has the effect of returning zero, so omit a redundant
+final `return 0;`. Keep meaningful early error returns and computed test-result
+returns. Ordinary non-void value-returning functions still need to return their
+value on every normal path. Do not remove their returns by analogy with `main`.
+
+Use fixed-width types for binary formats, protocols and numeric range contracts.
+Use `std::size_t` for sizes/indexes where appropriate and `int` where an API, such
+as main's argument count, requires it. Trailing return syntax is a style choice
+available since C++11; it does not by itself indicate C++26 support or faster code.
+
+Sources: [main](https://eel.is/c++draft/basic.start.main),
+[exact-width integers](https://eel.is/c++draft/cstdint.syn).
+
+## Choose the facility
+
 | Need | Preferred direction | Check before committing |
 | --- | --- | --- |
 | Ownership | Values and containers; unique_ptr for dynamic single ownership | Who owns and destroys the object? |

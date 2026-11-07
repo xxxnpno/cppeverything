@@ -38,7 +38,7 @@ def _compile_probe(cxx: str, root: Path, name: str, flags: list[str], source: st
         folder = root / f"profile-{len(cache)}"
         folder.mkdir()
         bootstrap = folder / "bootstrap.cpp"
-        bootstrap.write_text("import std;\nint main() { return 0; }\n", encoding="utf-8")
+        bootstrap.write_text("import std;\nauto main() -> int {}\n", encoding="utf-8")
         step = run([cxx, "-std=c++26", "-fmodules", *flags, "--compile-std-module",
                     "-c", str(bootstrap), "-o", "bootstrap.o"], folder, timeout)
         cache[key] = (folder, step)
@@ -78,14 +78,14 @@ def doctor(compiler: str, required: list[str], timeout: int = 180) -> dict:
         root = Path(temporary)
         cache = {}
         base = _compile_probe(cxx, root, "import_std", [],
-                              "import std;\nint main() { std::vector<int> v{1}; return v[0] - 1; }\n",
+                              "import std;\nauto main() -> int { std::vector<int> v{1}; return v[0] - 1; }\n",
                               link_flags, timeout, cache)
         report["features"]["import_std"] = base
         if base["supported"]:
             folder, _ = cache[()]
-            (folder / "sample.cppm").write_text("export module cppe_probe;\nimport std;\nexport int answer() { return std::vector<int>{42}[0]; }\n", encoding="utf-8")
+            (folder / "sample.cppm").write_text("export module cppe_probe;\nimport std;\nexport auto answer() -> int { return std::vector<int>{42}[0]; }\n", encoding="utf-8")
             step = run([cxx, "-std=c++26", "-fmodules", "-c", "sample.cppm", "-o", "sample.o"], folder, timeout)
-            (folder / "consumer.cpp").write_text("import cppe_probe;\nint main() { return answer() == 42 ? 0 : 1; }\n", encoding="utf-8")
+            (folder / "consumer.cpp").write_text("import cppe_probe;\nauto main() -> int { return answer() == 42 ? 0 : 1; }\n", encoding="utf-8")
             steps = [step]
             if step["returncode"] == 0:
                 exe = folder / ("consumer.exe" if os.name == "nt" else "consumer")

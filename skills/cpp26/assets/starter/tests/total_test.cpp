@@ -2,7 +2,7 @@ import std;
 import cppe_demo.total;
 
 // Deliberate return-code assertions: checks remain active with NDEBUG in Release.
-int main() {
+auto main() -> int {
     using cppe_demo::parse_number;
     using cppe_demo::checked_total;
     using cppe_demo::total_error;
@@ -29,5 +29,4 @@ int main() {
         const auto result = parse_number(text);
         if (result || result.error() != total_error::overflow) { return 8; }
     }
-    return 0;
 }

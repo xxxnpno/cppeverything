@@ -1,2 +1,2 @@
 import std;
-int main() { std::println("cppeverything: print works"); }
+auto main() -> int { std::println("cppeverything: print works"); }

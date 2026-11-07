@@ -4,7 +4,7 @@
     {
       "id": "module-starter",
       "prompt": "Create a C++26 module-based CLI that parses signed integers and reports a checked sum. No application preprocessor directives. Name it sumtool.",
-      "criteria": ["Named module interface and separate implementation build", "import std is used without application directives", "Invalid and out-of-range input fail", "Overflow is detected before arithmetic UB", "Debug and Release tests execute"]
+      "criteria": ["Named module interface and separate implementation build", "import std is used without application directives", "Main uses an explicit trailing int result and no redundant final return zero", "Invalid and out-of-range input fail", "Overflow is detected before arithmetic UB", "Debug and Release tests execute"]
     },
     {
       "id": "toolchain-choice",
@@ -19,7 +19,7 @@
     {
       "id": "reflection",
       "prompt": "Implement enum-to-name conversion without X-macros on the selected GCC. Use reflection if the exact required operations are available.",
-      "criteria": ["Real reflection syntax/library operations are verified", "No invented API or silent macro fallback", "All enumerators and unknown values are tested", "Module build and feature flags agree"]
+      "criteria": ["Real reflection syntax/library operations are verified", "Template parameters describe their role and constraints express actual requirements", "No invented API or silent macro fallback", "All enumerators and unknown values are tested", "Module build and feature flags agree"]
     },
     {
       "id": "contract-input",
