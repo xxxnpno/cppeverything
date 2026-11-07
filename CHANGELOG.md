@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.2.0 — 2026-11-07
+
+- Inspect additional C++/agent-skill projects and record source identities/design decisions.
+- Expand to 19 searchable source-backed recipes, shared by lookup, probing and CMake tests.
+- Probe required features with combined flags; fingerprint selected compiler/frontend/library artifacts.
+- Save complete verification stages, failed/skipped checks and CTest JUnit evidence.
+- Preserve the beginning/end of diagnostics and output produced before a timeout.
+- Add independent checked-integer and bounded-FIFO task graders, with oracle/model
+  checks and positive/negative/mutation controls. No model score is fabricated.
+- Exercise contract input validation with checking ignored as well as enabled.
+- Add focused create/migrate/review/diagnose/optimize workflows, Codex UI metadata,
+  three Claude commands and project-local skill installation during init.
+- Enforce additional lexical modernization conventions and distinguish deleted
+  functions from manual delete-expressions.
+- Run every discovered recipe in a combined Debug/Release/sanitizer profile in CI.
+
 ## 0.1.1 — 2026-11-07
 
 - Add a portable Codex plugin manifest and repository marketplace for the shared skill.

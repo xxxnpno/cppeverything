@@ -18,6 +18,31 @@ or knowledge corpus was copied from them. Repository content was written for thi
 project using official specifications/manuals and local compilation experiments.
 Links are references, not endorsements or performance comparisons.
 
+## Second pass: plugin and evaluation engineering
+
+The second inspection looked at the actual skill/catalog/evaluation sources, not
+just repository popularity. [research-snapshot.json](research-snapshot.json)
+records inspected paths, blob identities and the decisions drawn from them.
+
+| Source inspected | Useful pattern | Implemented here |
+| --- | --- | --- |
+| [Trail of Bits modern-cpp](https://github.com/trailofbits/skills/tree/main/plugins/modern-cpp/skills/modern-cpp) | Task routing and concrete modernization examples | Focused workflow/diagnostic references and searchable recipes with precise caveats |
+| [Superpowers](https://github.com/obra/superpowers) | Composable workflows across several agent hosts | Create/review/verify entry points sharing one policy; task-specific reading without mandatory approvals, hooks or delegation |
+| [Addy Osmani's skill evals](https://github.com/addyosmani/agent-skills/tree/main/evals) | Distinguish structural, routing and behavioral evidence | Artifact grading and explicit limits on what package/probe checks establish |
+| [Anthropic skill-creator schemas](https://github.com/anthropics/skills/blob/main/skills/skill-creator/references/schemas.md) | Portable prompt/expected-output/expectation records | Bundled evaluation prompts plus separately prepared task workspaces |
+| [OpenAI skill-creator](https://github.com/openai/skills/tree/main/skills/.system/skill-creator) | Focused entry points, bundled resources and host UI metadata | Shared self-contained skill, progressive references and agents/openai.yaml |
+
+The C++ comparisons informed a specific choice: generation should stay ambitious
+about current facilities while implementation claims come from the exact compiler
+and library configuration. A large paper index or a modernization table cannot
+establish that an application links or that a runtime property holds.
+
+The resulting changes are executable: 19 recipe entries feed discovery/probes and
+generated CTests; the verifier records stage outcomes and tests combined flags;
+two task graders own their build/test harnesses. Positive solutions and known-bad
+controls test the graders. These controls do not measure model improvement or
+prove that a host routed a real request to the skill.
+
 ## What the request means technically
 
 The problem is a mismatch between familiar generated C++ patterns and the features
@@ -26,8 +51,8 @@ build-feedback loop. Instructions alone cannot determine whether a shipped
 compiler package has matching standard-library modules, link libraries or an
 implemented proposal.
 
-The chosen artifact is a portable Agent Skill, a Claude plugin wrapper and a local
-CLI. It can be used without running an MCP server or downloading a model. The
+The chosen artifact is a portable Agent Skill, Codex/Claude plugin wrappers and a
+local CLI. It can be used without running an MCP server or downloading a model. The
 Python code orchestrates compilers and files; product example code remains C++26.
 This does not retrain model weights or guarantee that an agent follows guidance.
 

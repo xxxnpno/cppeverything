@@ -16,6 +16,13 @@ Keep feature guidance concise and routed from the skill. New compiler adapters
 must probe their own flags, standard library, module graph and linkage before
 claiming support. A feature-table entry alone is insufficient.
 
+Register recipes in `skills/cpp26/references/features.json` with an authoritative
+source, caveat and exact sample. CI builds all recipes that pass discovery in one
+combined feature profile. When changing the independent graders, run
+`python tests/integration_evaluations.py`: unfinished and LIFO controls must fail,
+implemented controls must pass, and candidate-owned build scripts must not decide
+the result. These are grader checks, not a measured agent-quality score.
+
 Document the exact compiler, target, flags, commands and observed result in a PR.
 Do not publish a model improvement percentage without the controlled evaluation
 records described in `evals/README.md`. Keep all public content in English.

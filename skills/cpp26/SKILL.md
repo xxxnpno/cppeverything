@@ -14,32 +14,35 @@ The compiler's actual capabilities are the authority for what can be shipped.
 Prefer a newer toolchain over an older coding pattern when the project permits it.
 The supplied profile targets C++26; it does not claim complete ISO conformance.
 
+## Route the task
+
+Read [workflows](references/workflows.md) for the relevant create, migrate,
+review, diagnose or optimize path. Load only the guides the task needs:
+
+| Task | Reference |
+| --- | --- |
+| Select a facility or exact syntax | `scripts/cppe.py features "query" --source` and [catalog](references/features.json) |
+| Compiler choice / required capabilities | [Toolchains](references/toolchains.md) |
+| Modules / CMake / platform boundaries | [Modules](references/modules.md) |
+| Functions / integer types / facility choice | [Idioms](references/idioms.md) |
+| Templates / borrowing / forwarding / conversions | [Generic code](references/generic-code.md) |
+| Build failure | [Diagnostics](references/diagnostics.md) |
+| Measured optimization | [Performance](references/performance.md) |
+
 ## Select the toolchain
 
-Run this skill's bundled tool with its real filesystem path:
+Use this skill's actual directory for its bundled `scripts/cppe.py` entry point.
+`features` searches source-backed recipes without assuming local support. `doctor`
+compiles/links/runs the catalog; repeated `--require <feature>` options define the
+required profile. `compare --cxx <release> --cxx <trunk>` ranks supplied GCCs by
+required-profile success, verified sample coverage, then version. This ranks
+capability, not speed or complete conformance. Preserve user-chosen compatibility
+requirements and check official sources when choosing the newest available build.
 
-```sh
-python <skill-directory>/scripts/cppe.py doctor --cxx /path/to/g++ --output build/capabilities.json
-```
-
-`doctor` compiles, links and runs named-module and library probes. To compare
-several installed GCC releases or trunk builds:
-
-```sh
-python <skill-directory>/scripts/cppe.py compare --cxx /path/to/released/g++ --cxx /path/to/trunk/g++ --require reflection --require contracts
-```
-
-Select a compiler that passes required features, then prefer greater measured
-feature coverage; use version as a tie-breaker. This ranks capability, not runtime
-speed, ABI stability or compiler correctness. Preserve compiler identity, target,
-flags and diagnostics. Confirm the newest available release/trunk against the
-official links in [toolchains](references/toolchains.md) when choosing a new one;
-an installed compiler need not be the latest available compiler.
-
-If a feature fails, read its diagnostic. A failed probe establishes unavailability
-in that configuration; it does not prove whether the cause is a missing feature,
-packaging defect or compiler bug. Do not invent syntax, mark all failures as
-"compiler lag", silently downgrade C++, or rewrite modules into headers.
+A failed probe needs its diagnostic read. It does not automatically identify
+missing implementation, a package defect or a code bug. Never invent syntax,
+classify all errors as compiler lag, silently lower the standard, or replace
+modules with headers to obtain a passing check.
 
 ## Write the project
 
@@ -93,14 +96,18 @@ failure. Other files match the feature names listed by `doctor --help`.
 ## Generate or verify
 
 ```sh
-python <skill-directory>/scripts/cppe.py init ./myapp --name myapp --require reflection
-python <skill-directory>/scripts/cppe.py verify ./myapp --cxx /path/to/g++
+python <skill-directory>/scripts/cppe.py init ./myapp --name myapp --require reflection --agent codex
+python <skill-directory>/scripts/cppe.py verify ./myapp --cxx /path/to/g++ --json --output build/verification.json
 python <skill-directory>/scripts/cppe.py verify ./myapp --cxx /path/to/g++ --build-type Release
 ```
 
-`init` requires an empty destination and does not install the skill automatically.
+`init` requires an empty destination. Its optional `--agent` installs this skill
+inside that project without changing global configuration.
 Required feature recipes become additional CTest executables in the new project.
-`verify` enforces required probes, strict lexical policy, CMake build and CTest.
+`verify` enforces the combined required-feature flags, strict lexical policy,
+CMake build and CTest. It saves `verification.json` (including failed/skipped
+stages), `capabilities.json`, profile fingerprints and CTest JUnit evidence. It
+probes only the required profile; use full `doctor` for capability exploration.
 Run ASan/UBSan on a supported Linux GCC configuration with `--sanitize`. Do not
 claim sanitizer coverage from a normal build or performance from a Debug run.
 

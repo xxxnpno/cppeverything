@@ -1,0 +1,31 @@
+# Diagnose the cause before changing the design
+
+Read `verification.json` from the selected build directory. Its stages are
+source-policy, capabilities, build-profile, configure, build and test. A later
+skipped stage has established nothing about that layer.
+
+| Observed failure | Inspect | Appropriate next step |
+| --- | --- | --- |
+| Required recipe fails | Exact command, source URL, flags and first compiler diagnostic | Distinguish recipe misuse, missing implementation and package defects; test the proposed correction or another compiler |
+| Standard module cannot be found/built | Matching GCC/libstdc++ installation and `libstdc++.modules.json` | Repair/select the matching package; do not replace import std with includes silently |
+| Imported project module unavailable | Owning library, public `FILE_SET CXX_MODULES`, linked dependency | Let CMake/Ninja order the import graph; do not commit a developer's BMI |
+| CMI built with different options/compiler | `cppe-profile.json`, artifact fingerprints and compile commands | Use a fresh build directory for the new profile |
+| CMake experimental gate rejected | The exact CMake release's `Help/dev/experimental.rst` | Verify the gate/build recipe for that release; do not guess a UUID |
+| print/contracts undefined references | Link command and selected GCC's `libstdc++exp.a` | Link the package's supporting archive where required |
+| stdio macro absent after import std | Whether the name is a macro, such as stderr on some MinGW packages | Use a real exported interface such as std::cerr or an explicit platform boundary |
+| Private module fragment rejected | GCC's documented module limitations | Keep the public interface and move implementation into a normal implementation unit |
+| Contract checks disabled but invalid input accepted | The external input boundary | Add unconditional validation; changing contract semantics is not a validation fix |
+| A Debug test passes but Release is untested | Actual build type, active checks and CTest output | Run Release behavior tests; do not rely on an assert macro removed by NDEBUG |
+
+Source policy reports include style warnings as well as directive/header errors.
+Review the rule's explanation before rewriting code. In particular `= delete`
+declares an unavailable operation; it is not a manual deallocation expression.
+
+The GCC documentation and dated feature catalog provide context, but an error is
+not automatically "compiler lag". Preserve a small reproducer and exact compiler
+identity before attributing a bug to the toolchain.
+
+Primary references: [GCC modules](https://gcc.gnu.org/onlinedocs/gcc/C_002b_002b-Modules.html),
+[GCC dialect flags](https://gcc.gnu.org/onlinedocs/gcc/C_002b_002b-Dialect-Options.html),
+[libstdc++ linkage](https://gcc.gnu.org/onlinedocs/libstdc++/manual/using.html),
+[CMake module support](https://cmake.org/cmake/help/latest/manual/cmake-cxxmodules.7.html).

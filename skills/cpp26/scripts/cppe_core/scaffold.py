@@ -4,7 +4,7 @@ import json
 import re
 import shutil
 
-from .probes import FEATURES, PROBE_ROOT
+from .catalog import FEATURES, PROBE_ROOT
 
 SKILL_ROOT = Path(__file__).resolve().parents[2]
 
@@ -32,6 +32,14 @@ def init_project(destination: Path, name: str, features: list[str]) -> None:
             f"target_link_libraries({target} PRIVATE {name}_core)",
             f"add_test(NAME feature_{feature} COMMAND {target})",
         ])
+        if feature == "contracts":
+            ignored = target + "_ignored"
+            feature_tests.extend([
+                f"add_executable({ignored} tests/features/contracts.cpp)",
+                f"target_link_libraries({ignored} PRIVATE {name}_core)",
+                f"target_compile_options({ignored} PRIVATE -fcontract-evaluation-semantic=ignore)",
+                f"add_test(NAME feature_contracts_ignored COMMAND {ignored})",
+            ])
     content[Path("CMakeLists.txt")] = content[Path("CMakeLists.txt")].replace(
         "# CPPE_FEATURE_TESTS", "\n".join(feature_tests) or "# No additional required feature tests.")
     presets = json.loads(content[Path("CMakePresets.json")])

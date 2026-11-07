@@ -1,0 +1,359 @@
+{
+  "schema_version": 1,
+  "research_date": "2026-11-07",
+  "features": [
+    {
+      "id": "expected",
+      "title": "Typed recoverable errors",
+      "standard": 23,
+      "flags": [],
+      "papers": [
+        "P0323",
+        "P2505"
+      ],
+      "use_when": "Represent failures with typed values and explicit handling.",
+      "caveat": "Check engagement before dereferencing; error types should convey recovery.",
+      "source_url": "https://eel.is/c++draft/expected",
+      "keywords": [
+        "error",
+        "result",
+        "failure"
+      ],
+      "recipe": "expected.cpp"
+    },
+    {
+      "id": "print",
+      "title": "Formatted output",
+      "standard": 23,
+      "flags": [],
+      "papers": [
+        "P2093"
+      ],
+      "use_when": "Produce type-checked formatted output.",
+      "caveat": "Some libstdc++ packages require libstdc++exp for linkage.",
+      "source_url": "https://eel.is/c++draft/print.fun",
+      "keywords": [
+        "format",
+        "println",
+        "console"
+      ],
+      "recipe": "print.cpp"
+    },
+    {
+      "id": "inplace_vector",
+      "title": "Fixed-capacity dynamic-size storage",
+      "standard": 26,
+      "flags": [],
+      "papers": [
+        "P0843"
+      ],
+      "use_when": "Keep a bounded number of elements without a separate dynamic allocation.",
+      "caveat": "Capacity failure is part of the API; current try_push_back returns an optional reference.",
+      "source_url": "https://eel.is/c++draft/inplace.vector.modifiers",
+      "keywords": [
+        "bounded",
+        "capacity",
+        "storage"
+      ],
+      "recipe": "inplace_vector.cpp"
+    },
+    {
+      "id": "pack_indexing",
+      "title": "Parameter pack indexing",
+      "standard": 26,
+      "flags": [],
+      "papers": [
+        "P2662"
+      ],
+      "use_when": "Select a compile-time element of a type or value pack.",
+      "caveat": "Constrain the index and preserve the intended copy/borrow/consume semantics.",
+      "source_url": "https://eel.is/c++draft/temp.variadic",
+      "keywords": [
+        "variadic",
+        "tuple",
+        "template"
+      ],
+      "recipe": "pack_indexing.cpp"
+    },
+    {
+      "id": "reflection",
+      "title": "Reflection-based enum names",
+      "standard": 26,
+      "flags": [
+        "-freflection"
+      ],
+      "papers": [
+        "P2996",
+        "P1306",
+        "P3491"
+      ],
+      "use_when": "Generate enum names from reflected enumerators without X-macros.",
+      "caveat": "This sample also needs expansion statements and define_static_array; a pass is not complete reflection support.",
+      "source_url": "https://gcc.gnu.org/projects/cxx-status.html",
+      "keywords": [
+        "enum",
+        "meta",
+        "introspection"
+      ],
+      "recipe": "reflection.cpp"
+    },
+    {
+      "id": "contracts",
+      "title": "Preconditions, postconditions and assertions",
+      "standard": 26,
+      "flags": [
+        "-fcontracts"
+      ],
+      "papers": [
+        "P2900"
+      ],
+      "use_when": "Express internal function and program invariants.",
+      "caveat": "Untrusted input still needs runtime validation when contract checking is ignored.",
+      "source_url": "https://gcc.gnu.org/onlinedocs/gcc/C_002b_002b-Dialect-Options.html",
+      "keywords": [
+        "pre",
+        "post",
+        "contract_assert"
+      ],
+      "recipe": "contracts.cpp"
+    },
+    {
+      "id": "execution",
+      "title": "Sender completion with sync_wait",
+      "standard": 26,
+      "flags": [],
+      "papers": [
+        "P2300"
+      ],
+      "use_when": "Compose asynchronous work through sender/receiver interfaces.",
+      "caveat": "Actual schedulers, cancellation, error channels and lifetime behavior need product tests.",
+      "source_url": "https://eel.is/c++draft/exec",
+      "keywords": [
+        "sender",
+        "receiver",
+        "async",
+        "concurrency"
+      ],
+      "recipe": "execution.cpp"
+    },
+    {
+      "id": "trivial_union",
+      "title": "Trivial union special members",
+      "standard": 26,
+      "flags": [],
+      "papers": [
+        "P3074",
+        "P3726"
+      ],
+      "use_when": "Use language-supported union storage in low-level containers.",
+      "caveat": "Trivial construction does not automatically establish every member lifetime.",
+      "source_url": "https://gcc.gnu.org/projects/cxx-status.html",
+      "keywords": [
+        "union",
+        "storage",
+        "lifetime"
+      ],
+      "recipe": "trivial_union.cpp"
+    },
+    {
+      "id": "optional_reference",
+      "title": "Optional lvalue references",
+      "standard": 26,
+      "flags": [],
+      "papers": [
+        "P2988"
+      ],
+      "use_when": "Represent an optional borrow without creating ownership.",
+      "caveat": "The referenced object must outlive every use of the optional reference.",
+      "source_url": "https://eel.is/c++draft/optional.optional.ref",
+      "keywords": [
+        "optional",
+        "borrow",
+        "reference"
+      ],
+      "recipe": "optional_reference.cpp"
+    },
+    {
+      "id": "optional_range",
+      "title": "Optional as a zero-or-one-element range",
+      "standard": 26,
+      "flags": [],
+      "papers": [
+        "P3168"
+      ],
+      "use_when": "Compose optional values with range-based operations.",
+      "caveat": "An optional owning a value is not a borrowed range after its own lifetime ends.",
+      "source_url": "https://eel.is/c++draft/optional.iterators",
+      "keywords": [
+        "optional",
+        "range",
+        "view"
+      ],
+      "recipe": "optional_range.cpp"
+    },
+    {
+      "id": "constexpr_exceptions",
+      "title": "Caught exceptions in constant evaluation",
+      "standard": 26,
+      "flags": [],
+      "papers": [
+        "P3068"
+      ],
+      "use_when": "Handle a thrown failure within a constant-evaluation computation.",
+      "caveat": "Exceptions must be handled within the permitted constant-evaluation boundary.",
+      "source_url": "https://gcc.gnu.org/projects/cxx-status.html",
+      "keywords": [
+        "constexpr",
+        "exception",
+        "compile-time"
+      ],
+      "recipe": "constexpr_exceptions.cpp"
+    },
+    {
+      "id": "explicit_object_parameter",
+      "title": "Explicit object parameter",
+      "standard": 23,
+      "flags": [],
+      "papers": [
+        "P0847"
+      ],
+      "use_when": "Make an object parameter explicit without a CRTP base.",
+      "caveat": "Do not introduce forwarding unless the API needs that value category.",
+      "source_url": "https://eel.is/c++draft/dcl.fct",
+      "keywords": [
+        "deducing",
+        "this",
+        "crtp"
+      ],
+      "recipe": "explicit_object_parameter.cpp"
+    },
+    {
+      "id": "static_assert_message",
+      "title": "User-generated static_assert messages",
+      "standard": 26,
+      "flags": [],
+      "papers": [
+        "P2741"
+      ],
+      "use_when": "Provide a constant-evaluated string-like assertion message.",
+      "caveat": "The message type and storage must meet the actual static_assert requirements.",
+      "source_url": "https://gcc.gnu.org/projects/cxx-status.html",
+      "keywords": [
+        "diagnostic",
+        "static_assert",
+        "compile-time"
+      ],
+      "recipe": "static_assert_message.cpp"
+    },
+    {
+      "id": "deleted_reason",
+      "title": "Diagnostic messages on deleted functions",
+      "standard": 26,
+      "flags": [],
+      "papers": [
+        "P2573"
+      ],
+      "use_when": "Explain why an operation is deliberately unavailable.",
+      "caveat": "A good explanation complements an appropriate ownership/interface design.",
+      "source_url": "https://gcc.gnu.org/projects/cxx-status.html",
+      "keywords": [
+        "delete",
+        "diagnostic",
+        "interface"
+      ],
+      "recipe": "deleted_reason.cpp"
+    },
+    {
+      "id": "structured_binding_pack",
+      "title": "Structured binding packs",
+      "standard": 26,
+      "flags": [],
+      "papers": [
+        "P1061"
+      ],
+      "use_when": "Bind a fixed prefix and a variadic remainder of a tuple-like object.",
+      "caveat": "Binding to an object does not extend an unrelated owner lifetime.",
+      "source_url": "https://gcc.gnu.org/projects/cxx-status.html",
+      "keywords": [
+        "binding",
+        "pack",
+        "tuple"
+      ],
+      "recipe": "structured_binding_pack.cpp"
+    },
+    {
+      "id": "concat_view",
+      "title": "Concatenated range view",
+      "standard": 26,
+      "flags": [],
+      "papers": [
+        "P2542"
+      ],
+      "use_when": "Traverse several compatible ranges without building a concatenated container.",
+      "caveat": "The referenced ranges must remain valid; a view does not own arbitrary inputs.",
+      "source_url": "https://eel.is/c++draft/range.concat",
+      "keywords": [
+        "range",
+        "view",
+        "concatenate"
+      ],
+      "recipe": "concat_view.cpp"
+    },
+    {
+      "id": "hive",
+      "title": "Hive container",
+      "standard": 26,
+      "flags": [],
+      "papers": [
+        "P0447"
+      ],
+      "use_when": "Use a container designed for stable element locations during supported operations.",
+      "caveat": "Check erase/invalidation guarantees and workload costs rather than assuming universal stability.",
+      "source_url": "https://eel.is/c++draft/hive",
+      "keywords": [
+        "container",
+        "stable",
+        "erase"
+      ],
+      "recipe": "hive.cpp"
+    },
+    {
+      "id": "expansion_statements",
+      "title": "Expansion statements over compile-time values",
+      "standard": 26,
+      "flags": [
+        "-freflection"
+      ],
+      "papers": [
+        "P1306"
+      ],
+      "use_when": "Expand a loop over a compile-time sequence.",
+      "caveat": "This GCC recipe uses -freflection; the exact supported range form is what the probe verifies.",
+      "source_url": "https://gcc.gnu.org/projects/cxx-status.html",
+      "keywords": [
+        "template",
+        "for",
+        "expansion"
+      ],
+      "recipe": "expansion_statements.cpp"
+    },
+    {
+      "id": "saturation_arithmetic",
+      "title": "Saturation arithmetic with current function names",
+      "standard": 26,
+      "flags": [],
+      "papers": [
+        "P0543"
+      ],
+      "use_when": "Clamp an overflowing integer result when that is the required numeric contract.",
+      "caveat": "This recipe tests the current saturating_add/sub spelling; older add_sat spellings are not silently substituted.",
+      "source_url": "https://eel.is/c++draft/numeric.sat",
+      "keywords": [
+        "saturation",
+        "overflow",
+        "integer"
+      ],
+      "recipe": "saturation_arithmetic.cpp"
+    }
+  ]
+}

@@ -1,6 +1,6 @@
 {
   "name": "cppeverything",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": "Compiler-grounded C++26: newest verified GCC features, modules, probes and build evidence.",
   "author": { "name": "xxxnpno" },
   "repository": "https://github.com/xxxnpno/cppeverything",

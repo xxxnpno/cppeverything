@@ -1,0 +1,62 @@
+{
+  "research_date": "2026-11-07",
+  "scope": "Focused GitHub source inspection, not an exhaustive search or comparative model benchmark.",
+  "sources": [
+    {
+      "repository": "trailofbits/skills",
+      "path": "plugins/modern-cpp/skills/modern-cpp/SKILL.md",
+      "blob_sha": "eeb43ab697f52acd07e01ba986a034deb7638983",
+      "url": "https://github.com/trailofbits/skills/blob/main/plugins/modern-cpp/skills/modern-cpp/SKILL.md",
+      "decision": "Task routing and concrete modernization pitfalls; exact compiler evidence remains authoritative."
+    },
+    {
+      "repository": "obra/superpowers",
+      "path": "README.md",
+      "blob_sha": "c5bb59fdaf17ba154e803c549cd71a73ef36c24b",
+      "url": "https://github.com/obra/superpowers/blob/main/README.md",
+      "decision": "Composable task workflows; no mandatory approval/delegation/startup-hook dependency is added."
+    },
+    {
+      "repository": "addyosmani/agent-skills",
+      "path": "evals/README.md",
+      "blob_sha": "56c810ee7f2f88243e06df2fbb253872df782d7e",
+      "url": "https://github.com/addyosmani/agent-skills/blob/main/evals/README.md",
+      "decision": "Separate package, routing and behavioral evidence; add artifact grading with explicit limits."
+    },
+    {
+      "repository": "parasxos/cpp26-adapter",
+      "path": "skills/cpp26-idioms/SKILL.md",
+      "blob_sha": "76b6560e0f6a59a3c0b0347326dd558db4d17f02",
+      "url": "https://github.com/parasxos/cpp26-adapter/blob/main/skills/cpp26-idioms/SKILL.md",
+      "decision": "Provide discoverable source-backed modern recipes; gate delivered code on the actual compiler."
+    },
+    {
+      "repository": "thecompez/ai-for-modern-cpp",
+      "path": "AGENTS.md",
+      "blob_sha": "4623e8daa9be363f274a5afaa7c3e0b9a0de96e0",
+      "url": "https://github.com/thecompez/ai-for-modern-cpp/blob/main/AGENTS.md",
+      "decision": "Connect conventions, code and evidence; keep the toolkit framework-neutral and avoid unnecessary gates."
+    },
+    {
+      "repository": "anthropics/skills",
+      "path": "skills/skill-creator/references/schemas.md",
+      "blob_sha": "b6eeaa2d4a34c1653069585c6c5603da39a5bdbe",
+      "url": "https://github.com/anthropics/skills/blob/main/skills/skill-creator/references/schemas.md",
+      "decision": "Use the common prompt/expected-output/expectations record shape for model evaluation inputs."
+    },
+    {
+      "repository": "openai/skills",
+      "path": "skills/.system/skill-creator/SKILL.md",
+      "blob_sha": "72bc0b97e7a6476254a9d5c424c9971748402ec3",
+      "url": "https://github.com/openai/skills/blob/main/skills/.system/skill-creator/SKILL.md",
+      "decision": "Keep the entry point focused and include native UI metadata with self-contained resources."
+    },
+    {
+      "repository": "mohitmishra786/low-level-dev-skills",
+      "path": "README.md",
+      "blob_sha": "cd06e8057303bd97c6e3d96555ed736cef4d4858",
+      "url": "https://github.com/mohitmishra786/low-level-dev-skills/blob/main/README.md",
+      "decision": "Cover the compiler/build feedback loop without importing a broad unrelated systems-skill bundle."
+    }
+  ]
+}

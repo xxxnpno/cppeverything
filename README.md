@@ -46,9 +46,9 @@ Requires Python 3.11+. No `pip install` is needed for the CLI.
 git clone https://github.com/xxxnpno/cppeverything.git
 cd cppeverything
 python cppe.py doctor --cxx g++ --require reflection --require contracts
-python cppe.py init ../fastapp --name fastapp --require reflection --require contracts
-python cppe.py install --project ../fastapp --agent codex
-python cppe.py verify ../fastapp
+python cppe.py features reflection --source
+python cppe.py init ../fastapp --name fastapp --require reflection --require contracts --agent codex
+python cppe.py verify ../fastapp --json --output reports/fastapp.json
 python cppe.py verify ../fastapp --build-type Release
 ```
 
@@ -101,9 +101,15 @@ In Claude Code:
 ```
 
 For local plugin development: `claude --plugin-dir /path/to/cppeverything`.
-Installations are explicit and project-local; existing skill directories are
-never overwritten. The skill includes its tools, references, starter and license,
-so it works without a sibling checkout. No startup hooks or hosted service are required.
+Skill-only installation and `init --agent` are project-local and never overwrite
+an existing skill directory. Plugin installation uses the host's own plugin
+scope/cache. The skill includes its tools, references, starter, evaluation tasks
+and license, so it works without a sibling checkout. No startup hooks or hosted
+service are required.
+
+Claude also exposes `/cppeverything:cpp26-init`, `/cppeverything:cpp26-review`
+and `/cppeverything:cpp26-verify`. They route to the same shared guidance rather
+than duplicating the policy. Codex can invoke `$cpp26` with the requested task.
 
 Example prompt after installation:
 
@@ -116,12 +122,14 @@ Example prompt after installation:
 
 | Command | Observable result |
 | --- | --- |
-| `doctor` | Compile/link/run evidence for ten samples: import std, named modules and eight language/library facilities |
+| `features` | Search 19 source-backed recipes, with exact syntax, flags, caveats and primary references |
+| `doctor` | Compile/link/run evidence for the catalog plus import std and named modules |
 | `compare` | Rank supplied GCC installations by required-profile success, verified feature count and version |
 | `init` | Create a named C++26 module project in an empty directory |
 | `install` | Copy a self-contained skill into one selected project |
 | `lint` | Check selected lexical policies, with source locations and optional JSON |
-| `verify` | Strict lint, required capability probes, CMake/Ninja build and CTest |
+| `verify` | Combined required-feature profile, strict lint, CMake/Ninja build, CTest/JUnit and a structured stage report |
+| `eval prepare` / `eval grade` | Unfinished agent task workspaces and independent artifact grading |
 
 ```sh
 python cppe.py compare --cxx /opt/gcc-release/bin/g++ --cxx /opt/gcc-trunk/bin/g++ --require reflection --json --output reports/comparison.json
@@ -130,7 +138,31 @@ python cppe.py verify ../fastapp --sanitize
 ```
 
 Sanitizers use a separate Linux build profile. Compiler flags and standard-library
-module caches stay isolated. See [command/configuration details](docs/tooling.md).
+module caches stay isolated. The verifier saves `verification.json`, including
+failed and skipped stages, selected compiler-artifact fingerprints, capability
+evidence and CTest's `ctest.xml`. It probes only baseline/required features in
+their combined flags; full `doctor` explores the catalog. See
+[command/configuration details](docs/tooling.md).
+
+## Evaluate an agent's output independently
+
+```sh
+python cppe.py eval prepare checked_total ../candidate --agent codex
+# Ask the agent to implement ../candidate/TASK.md.
+python cppe.py eval grade checked_total ../candidate --json --output reports/candidate.json
+```
+
+The grader supplies its own CMake and tests and copies only the specified candidate
+sources. `checked_total` adds an integer oracle; `bounded_queue` checks FIFO behavior
+against an independent sequence model. Editing the candidate's CMake/tests cannot
+make the owned grader pass. Positive solutions and negative/LIFO controls run in CI.
+
+These checks measure an artifact's behavior and selected policy. They do not
+establish that a model loaded the skill, that every semantic property is safe, or
+that the skill improves model quality. Paired model evaluation still requires
+actual agent runs with recorded identities, traces and both arms. The portable
+[eval prompts](skills/cpp26/evals/evals.json) and
+[protocol](evals/README.md) support that work without fabricated scores.
 
 ## The C++ profile
 
@@ -162,8 +194,10 @@ unnecessary abstraction.
 
 The [feature recipes](skills/cpp26/assets/probes) contain runnable reflection-based
 enum names, contracts with independent input validation, inplace_vector capacity
-handling and pack indexing. `init --require <feature>` adds the corresponding
-recipe to the generated project's CTest suite and configures its flags.
+handling and pack indexing, optional references/ranges, constexpr exceptions,
+structured-binding packs, expansion statements and more. `init --require <feature>`
+adds the corresponding recipe to CTest and configures its flags. Contracts also
+run with checking ignored, so input validation is exercised in both modes.
 
 Modern C++ does not establish performance or memory safety by itself. Measure
 representative workloads, make ownership explicit and test failure paths. This
@@ -176,7 +210,9 @@ measured improvement in AI output quality. [Evaluation protocol](evals/README.md
 The closest projects found were [cpp26-adapter](https://github.com/parasxos/cpp26-adapter),
 [ai-for-modern-cpp](https://github.com/thecompez/ai-for-modern-cpp) and
 [low-level-dev-skills](https://github.com/mohitmishra786/low-level-dev-skills).
-They cover related ground. This repository concentrates on GCC capability
+The second research pass also inspected Trail of Bits, Superpowers, Anthropic's
+evaluation format and Addy Osmani's skill evaluations. They cover related ground.
+This repository concentrates on GCC capability
 selection, `import std`, no application preprocessing and executable checks.
 [Research and design decisions](docs/related-work.md).
 
@@ -185,10 +221,12 @@ selection, `import std`, no application preprocessing and executable checks.
 ```sh
 python -m unittest discover -s tests -v
 python cppe.py lint . --strict
+python tests/integration_evaluations.py
 ```
 
-CI runs Python tests, a pinned GCC release, a moving latest image, Debug/Release
-module builds and Linux ASan/UBSan. An opt-in
+CI runs Python tests, a pinned GCC release, a moving latest image, all recipes that
+passed discovery in a combined CMake profile, Debug/Release, Linux ASan/UBSan and
+independent evaluator controls. An opt-in
 [GCC trunk workflow](.github/workflows/trunk.yml) builds official source and saves
 the exact revision with its probe evidence. The
 [trunk guide](docs/tooling.md#testing-gcc-trunk) explains the cost and reproduction.

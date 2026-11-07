@@ -24,22 +24,36 @@ for the installation surfaces available in your client.
 
 ## Capability evidence
 
+`features` is an offline search over source-backed recipes, not a compiler-status
+table. For example `features "optional borrow" --source --json` returns the exact
+sample, language level, proposal references, flags, caveat and primary URL.
+The same assets feed probing, generated tests and installed skill copies.
+
 ```sh
 python cppe.py doctor --cxx /path/to/g++ --require reflection --require contracts --output reports/compiler.json
 ```
 
 The default required profile is named modules, expected and print; import std is
-an unavoidable prerequisite. Optional results remain visible. Known optional
-names are `expected`, `print`, `inplace_vector`, `pack_indexing`, `reflection`,
-`contracts`, `execution` and `trivial_union`. Repeat `--require` to make any fatal.
+an unavoidable prerequisite. Full doctor explores the 19-recipe catalog; optional
+failures remain visible. Use `features` or command help for current identifiers.
+Repeat `--require` to make a feature fatal. `--required-only` restricts probing to
+baseline/requested facilities. Required flags are combined so that sample profile
+matches the flags project verification will use.
 One flag-specific std-module cache is used for each profile, inside a temporary
 directory. `--timeout` bounds each individual process, not the total command.
 
 Reports have `schema_version: 1`, a UTC timestamp, compiler identity, version,
-target, link flags, required names and per-feature status/steps. Each step includes
-the actual argument array, return code, duration and the last 16,000 characters of
-diagnostics. Temporary paths are diagnostic context, not retained binaries. The
-JSON may contain local paths; inspect it before sharing.
+target, flags, scope, required names and per-feature status/steps. Recipes carry
+their source URL and SHA-256. Selected driver/frontend/library artifacts are also
+fingerprinted. This is evidence about those artifacts, not a hermetic fingerprint
+of every linker, system header or runtime dependency.
+
+Each step includes its actual argument array, return code and duration. Long
+diagnostics retain the start/end of stdout and stderr within an approximately
+16,000-character budget, so verbose output does not erase the first stderr cause.
+Timeout reports retain output produced before the timeout. Temporary paths are
+diagnostic context, not retained binaries. JSON may contain local paths; inspect
+it before sharing.
 
 `compare` accepts at least two repeated `--cxx` values. It ranks candidates by
 required-profile success, the number of successful samples, then numeric version.
@@ -88,21 +102,35 @@ All source roots must be configured to get complete coverage.
 | CPPE006 | warning | reinterpret_cast |
 | CPPE007 | error | Header-unit import unsupported by this build profile |
 | CPPE008 | error | Missing export module declaration in an interface file |
+| CPPE009 | warning | Uninformative type-template parameter, such as T, Ts or C2 |
+| CPPE010 | warning | Leading int main syntax instead of the trailing-return convention |
+| CPPE011 | warning | return std::move(name), requiring an elision/ownership review |
+| CPPE012 | warning | NULL rather than nullptr |
+| CPPE013 | warning | enable_if in an interface where an appropriate concept may express intent |
 
 `lint --strict` and `verify` fail on warnings too. The scanner ignores normal
 comments/string/character/raw literals and handles line splicing and the `%:`
 directive spelling. It is a limited lexical checker, not a complete C++ lexer,
 parser, static analyzer or malicious-code validation boundary. Compiler checks and
 human/agent semantic review remain necessary.
+The template-name rule recognizes explicit typename/class parameters; it does
+not understand every constrained or nested declaration. The allocation rule
+distinguishes a delete-expression from a deleted function. Forced-move warnings
+are review prompts, not automatic rewrite orders.
 
 ## Build profiles
 
-`verify` runs strict lint, doctor with configured requirements, CMake configure,
-build and CTest. It writes evidence under `build/debug`, `build/release` or
-`build/debug-sanitize`. Changed compiler/flag profiles require a fresh `--build-dir`.
-Feature flags are applied consistently through CMake. For experiments changing a
-compiler at the same path, use a fresh build directory as well; a version string
-alone cannot identify every local rebuild.
+`verify` runs strict lint, required-profile probes, CMake configure, build and CTest.
+It writes evidence under `build/debug`, `build/release` or `build/debug-sanitize`.
+`--json` returns a single machine-readable result; `--output` saves another copy.
+`verification.json` records passed/failed/skipped stages and all executed process
+steps. `ctest.xml` is the CTest JUnit artifact. Failed stages never turn later
+skipped checks into passes.
+
+Changed compiler/flag/fingerprinted-artifact profiles require a fresh `--build-dir`.
+Feature flags are applied consistently through CMake. For experiments changing
+other parts of a toolchain at the same path, use a fresh build directory as well;
+this is not a complete environment snapshot. No stale probe cache is used.
 
 The CMake gate is pinned to verified **4.4.x**. New CMake minor versions require
 an updated, tested recipe. The compiler has no upper-version restriction. You can
@@ -114,6 +142,28 @@ this is optional setup, not a CLI dependency.
 generated CMake presets. This checks the feature inside the CMake/module build
 as well as through the standalone compiler probe. Modify those samples into your
 own product tests as the project grows.
+Contracts get an additional target with evaluation ignored, which must still
+reject invalid external input. `init --agent codex` or `claude` also installs the
+shared skill locally in the otherwise-empty new project.
+
+## Independent artifact evaluation
+
+`eval prepare <task> <empty-directory> [--agent codex|claude]` creates an unfinished
+task. Both arms receive the same TASK.md. The no-agent arm receives no bundled
+skill guidance in AGENTS.md; the optional agent arm installs the complete skill.
+Clean global agent configurations are still necessary for a fair model comparison.
+A prepared-workspace flag is not proof of model triggering.
+
+`eval grade <task> <candidate> --json --output <report>` uses a fresh owned scaffold,
+the supplied interface, candidate implementation sources and grader-owned tests.
+Candidate CMake, tests and cppe.toml are ignored. An unavailable required toolchain
+is `blocked` (exit 2), rather than a passing artifact. Functional/profile failure
+returns 1; success returns 0. Reports include source hashes and nested verification
+evidence. Temporary grader files are removed after the result.
+
+The grader executes compiled candidate code. It is an independent behavioral
+test harness, not a sandbox for untrusted code or a complete correctness proof.
+See `evals/README.md` for paired-run methodology and the grader's own controls.
 
 On MinGW, some packages require libstdc++exp for print. The tool/template detects
 the archive through the selected GCC. `stderr` is often a macro and is not made

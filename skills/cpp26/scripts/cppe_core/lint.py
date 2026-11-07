@@ -63,10 +63,29 @@ def check_source(path: str, source: str, allow_preprocessor: bool = False) -> li
         (r"\bstd\s*::\s*endl\b", "CPPE005", "warning", "Use a newline unless flushing on every write is required."),
         (r"\breinterpret_cast\s*<", "CPPE006", "warning", "Review representation, alignment and lifetime; isolate low-level boundaries."),
         (r"\b(?:export\s+)?import\s*<", "CPPE007", "error", "Use import std or a named module; this CMake profile does not support header units."),
+        (r"\bint\s+main\s*\(", "CPPE010", "warning", "Use the project convention auto main(...) -> int; int remains the required result type."),
+        (r"\breturn\s+std\s*::\s*move\s*\(\s*[A-Za-z_]\w*\s*\)\s*;", "CPPE011", "warning", "Review return std::move(name): a returned local normally benefits from elision/implicit move; do not rewrite intentional transfers blindly."),
+        (r"\bNULL\b", "CPPE012", "warning", "Use nullptr for a null pointer value in new C++ code."),
+        (r"\bstd\s*::\s*enable_if(?:_t)?\b", "CPPE013", "warning", "Prefer an appropriate standard concept/requires clause for new C++26 interfaces; preserve necessary legacy interoperation."),
     ]
     for pattern, rule, severity, message in checks:
         for match in re.finditer(pattern, code):
+            if rule == "CPPE004" and match.group() == "delete" and code[:match.start()].rstrip().endswith("="):
+                continue  # A deleted special member/function is not a delete-expression.
             add(match.start(), rule, severity, message)
+    for start in re.finditer(r"\btemplate\s*<", code):
+        depth, end = 1, start.end()
+        while end < len(code) and depth:
+            depth += (code[end] == "<") - (code[end] == ">")
+            end += 1
+        if depth:
+            continue
+        parameters = code[start.end():end - 1]
+        for match in re.finditer(r"\b(?:typename|class)\s*(?:\.\.\.\s*)?([A-Za-z_]\w*)", parameters):
+            name = match.group(1)
+            if re.fullmatch(r"[A-Za-z](?:s|\d+)?", name):
+                add(start.end() + match.start(1), "CPPE009", "warning",
+                    f"Name template parameter '{name}' by its role, such as Element, Range, Enum or ValueTypes.")
     if Path(path).suffix.lower() in {".cppm", ".ixx"} and not re.search(r"\bexport\s+module\s+[a-zA-Z_]", code):
         add(0, "CPPE008", "error", "Module interface must declare export module <name> (including interface partitions).")
     return sorted(findings, key=lambda f: (f.line, f.rule))

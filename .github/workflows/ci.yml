@@ -48,12 +48,25 @@ jobs:
         run: python cppe.py doctor --require reflection --require contracts --output reports/capabilities.json
       - name: Generate and verify Debug
         run: |
-          python cppe.py init build/sample --name ci_sample --require reflection --require contracts --require inplace_vector --require pack_indexing
-          python cppe.py verify build/sample
+          python - <<'PY'
+          import json, sys
+          from pathlib import Path
+          sys.path.insert(0, 'skills/cpp26/scripts')
+          from cppe_core.catalog import FEATURES
+          from cppe_core.scaffold import init_project
+          evidence = json.loads(Path('reports/capabilities.json').read_text())
+          selected = [name for name in FEATURES if evidence['features'][name]['supported']]
+          init_project(Path('build/sample'), 'ci_sample', selected)
+          print('Testing combined profile:', selected)
+          PY
+          python cppe.py verify build/sample --output reports/debug-verification.json
       - name: Verify Release
-        run: python cppe.py verify build/sample --build-type Release
+        run: python cppe.py verify build/sample --build-type Release --output reports/release-verification.json
       - name: Verify ASan and UBSan
-        run: python cppe.py verify build/sample --sanitize
+        run: python cppe.py verify build/sample --sanitize --output reports/sanitizer-verification.json
+      - name: Independent evaluator positive and negative controls
+        if: matrix.image == 'gcc:16.2.0-trixie'
+        run: python tests/integration_evaluations.py --output reports/evaluation-controls.json
       - name: Upload evidence
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -63,4 +76,6 @@ jobs:
             reports/
             build/sample/build/**/capabilities.json
             build/sample/build/**/cppe-profile.json
+            build/sample/build/**/verification.json
+            build/sample/build/**/ctest.xml
             build/sample/build/**/Testing/Temporary/LastTest.log

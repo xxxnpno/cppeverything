@@ -1,5 +1,5 @@
 [scan]
-roots = ["skills/cpp26/assets/starter/src", "skills/cpp26/assets/starter/tests", "skills/cpp26/assets/probes"]
+roots = ["skills/cpp26/assets/starter/src", "skills/cpp26/assets/starter/tests", "skills/cpp26/assets/probes", "skills/cpp26/assets/evaluations"]
 
 [policy]
 allow_preprocessor = []

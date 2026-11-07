@@ -1,0 +1,4 @@
+interface:
+  display_name: "CppEverything"
+  short_description: "C++26 modules, current GCC features and real evidence"
+  default_prompt: "Use $cpp26 to implement or review this C++26 project and verify its actual compiler capabilities."

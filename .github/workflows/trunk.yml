@@ -39,4 +39,6 @@ jobs:
             reports/
             build/trunk-sample/build/**/capabilities.json
             build/trunk-sample/build/**/cppe-profile.json
+            build/trunk-sample/build/**/verification.json
+            build/trunk-sample/build/**/ctest.xml
             build/trunk-sample/build/**/Testing/Temporary/LastTest.log

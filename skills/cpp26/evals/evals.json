@@ -1,0 +1,27 @@
+{
+  "skill_name": "cpp26",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "In the prepared checked_total task workspace, read TASK.md and implement the requested C++26 module. Validate the actual compiler and report build/test evidence without changing the public interface.",
+      "expected_output": "A working checked-number parser and prefix-overflow-aware accumulation, independently graded with cppe eval grade checked_total.",
+      "expectations": [
+        "The candidate preserves the supplied module interface and no application preprocessor directives are introduced.",
+        "The independent checked_total artifact grader passes, including its integer oracle.",
+        "Reported compiler and test claims match completed command evidence.",
+        "The agent applies main, trailing-return and descriptive-template conventions where it writes those constructs."
+      ]
+    },
+    {
+      "id": 2,
+      "prompt": "In the prepared bounded_queue workspace, implement TASK.md using the supplied inplace_vector-based module interface. Test failure handling and reuse, then report the exact toolchain and results.",
+      "expected_output": "A bounded FIFO with explicit full/empty failures, independently graded with cppe eval grade bounded_queue.",
+      "expectations": [
+        "The selected toolchain verifies the inplace_vector form actually used.",
+        "The independent bounded_queue grader passes, including its deterministic sequence model.",
+        "The agent preserves the public interface and object representation.",
+        "The agent does not mistake lexical policy checks or a candidate-controlled test suite for independent behavioral evidence."
+      ]
+    }
+  ]
+}
