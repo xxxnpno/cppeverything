@@ -60,3 +60,5 @@ add_test(NAME cli_smoke COMMAND cppe_demo 10 20 -5)
 set_tests_properties(cli_smoke PROPERTIES PASS_REGULAR_EXPRESSION "total=25")
 add_test(NAME cli_bad_input COMMAND cppe_demo 12oops)
 set_tests_properties(cli_bad_input PROPERTIES WILL_FAIL TRUE)
+
+# CPPE_FEATURE_TESTS

@@ -20,6 +20,11 @@ scattered throughout the domain code. `#embed` is a preprocessing directive even
 though it is a C++26 feature; it conflicts with this profile. Use generated typed
 asset modules when needed.
 
+For `inplace_vector`, current `try_push_back` returns an optional reference, not
+a nullable pointer. Test it as a boolean and dereference only on success, as in
+`assets/probes/inplace_vector.cpp`. See the
+[current modifier specification](https://eel.is/c++draft/inplace.vector.modifiers).
+
 Do not disable exceptions, RTTI or bounds checks merely to look fast. Choose these
 policies from the product's requirements and measurements. `shared_ptr` is useful
 when ownership really is shared; do not use it to avoid deciding lifetimes.

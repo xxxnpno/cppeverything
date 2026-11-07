@@ -101,6 +101,10 @@ class InstallationTests(unittest.TestCase):
             init_project(root, "test_app", ["reflection", "contracts"])
             self.assertIn("export module test_app.total;", (root / "src/total.cppm").read_text())
             self.assertIn('"reflection", "contracts"', (root / "cppe.toml").read_text())
+            self.assertTrue((root / "tests/features/reflection.cpp").is_file())
+            self.assertIn("feature_contracts", (root / "CMakeLists.txt").read_text())
+            presets = json.loads((root / "CMakePresets.json").read_text())
+            self.assertEqual(presets["configurePresets"][0]["cacheVariables"]["CPPE_FEATURE_FLAGS"], "-fcontracts;-freflection")
             self.assertTrue(lint(root)["ok"])
             self.assertEqual(lint(root)["findings"], [])
             for file in root.rglob("*"):

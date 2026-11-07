@@ -16,6 +16,28 @@ compare released and trunk builds when relevant, and use verified reflection,
 contracts, bounded containers or other modern facilities where they fit. Missing
 support gets a diagnostic and an upgrade path, not a silent rollback to old C++.
 
+## Why this exists — and where Rust fits
+
+The project starts from a frustration: too much software feels slower and heavier
+than it should. AI-assisted development makes rewriting performance-critical
+software more accessible, and Rust has become an attractive option for that work.
+Rust is a strong systems language, and the founder sees room for modern C++ to be
+an equally practical choice in an AI-assisted workflow.
+
+The founding concern is a knowledge gap: an AI assistant may reach for the C++
+patterns it knows best — headers, macros and older idioms — while making little
+use of the newest compiler's modules and language facilities. A rewrite can then
+end up in Rust partly because the assistant handles that workflow more reliably,
+even when the developer would prefer current C++. This is the project's
+motivation and a hypothesis to evaluate, rather than a measured claim about every
+model's training data or every Rust rewrite.
+
+cppeverything aims to close that gap: give AI agents the context, working examples
+and compiler feedback needed to write current C++ well. The intended direction
+is the newest capable compiler, C++26, named modules and application code without
+preprocessor directives. Language and implementation choices should follow the
+software's requirements, verified toolchain support and measured performance.
+
 ## Try it
 
 Requires Python 3.11+. No `pip install` is needed for the CLI.
@@ -112,6 +134,11 @@ The [complete starter](skills/cpp26/assets/starter) separates interface,
 implementation and consumers. It validates integer input, checks overflow before
 addition and tests behavior in both Debug and Release. Project code has no
 preprocessor directives; compiler and standard-library internals may use them.
+
+The [feature recipes](skills/cpp26/assets/probes) contain runnable reflection-based
+enum names, contracts with independent input validation, inplace_vector capacity
+handling and pack indexing. `init --require <feature>` adds the corresponding
+recipe to the generated project's CTest suite and configures its flags.
 
 Modern C++ does not establish performance or memory safety by itself. Measure
 representative workloads, make ownership explicit and test failure paths. This

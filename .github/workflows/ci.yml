@@ -48,7 +48,7 @@ jobs:
         run: python cppe.py doctor --require reflection --require contracts --output reports/capabilities.json
       - name: Generate and verify Debug
         run: |
-          python cppe.py init build/sample --name ci_sample --require reflection --require contracts
+          python cppe.py init build/sample --name ci_sample --require reflection --require contracts --require inplace_vector --require pack_indexing
           python cppe.py verify build/sample
       - name: Verify Release
         run: python cppe.py verify build/sample --build-type Release

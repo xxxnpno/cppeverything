@@ -1,7 +1,10 @@
 """Local, explicit installation and non-overwriting project generation."""
 from pathlib import Path
+import json
 import re
 import shutil
+
+from .probes import FEATURES, PROBE_ROOT
 
 SKILL_ROOT = Path(__file__).resolve().parents[2]
 
@@ -20,6 +23,21 @@ def init_project(destination: Path, name: str, features: list[str]) -> None:
             content[relative] = source.read_text(encoding="utf-8").replace("cppe_demo", name)
     content[Path("cppe.toml")] = content[Path("cppe.toml")].replace(
         'required_features = []', 'required_features = [' + ', '.join(f'"{f}"' for f in features) + ']')
+    feature_tests = []
+    for feature in sorted(set(features)):
+        content[Path(f"tests/features/{feature}.cpp")] = (PROBE_ROOT / f"{feature}.cpp").read_text(encoding="utf-8")
+        target = f"{name}_feature_{feature}"
+        feature_tests.extend([
+            f"add_executable({target} tests/features/{feature}.cpp)",
+            f"target_link_libraries({target} PRIVATE {name}_core)",
+            f"add_test(NAME feature_{feature} COMMAND {target})",
+        ])
+    content[Path("CMakeLists.txt")] = content[Path("CMakeLists.txt")].replace(
+        "# CPPE_FEATURE_TESTS", "\n".join(feature_tests) or "# No additional required feature tests.")
+    presets = json.loads(content[Path("CMakePresets.json")])
+    flags = sorted({flag for feature in features for flag in FEATURES[feature][0]})
+    presets["configurePresets"][0]["cacheVariables"]["CPPE_FEATURE_FLAGS"] = ";".join(flags)
+    content[Path("CMakePresets.json")] = json.dumps(presets, indent=2) + "\n"
     destination.mkdir(parents=True, exist_ok=True)
     for relative, text in content.items():
         target = destination / relative

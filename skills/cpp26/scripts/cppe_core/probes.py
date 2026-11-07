@@ -8,43 +8,19 @@ import tempfile
 
 from .process import run
 
-FEATURES = {
-    "expected": ([], '''import std;
-int main() { std::expected<int, int> x{42}; return x.value_or(0) == 42 ? 0 : 1; }
-'''),
-    "print": ([], '''import std;
-int main() { std::println("cppeverything: print works"); }
-'''),
-    "inplace_vector": ([], '''import std;
-int main() { std::inplace_vector<int, 4> v; v.push_back(7); return v[0] == 7 ? 0 : 1; }
-'''),
-    "pack_indexing": ([], '''template <typename... T>
-constexpr auto first(T... values) { return values...[0]; }
-static_assert(first(42, 1.0) == 42);
-int main() { return first(0, 1); }
-'''),
-    "reflection": (["-freflection"], '''import std;
-struct point { int x; double y; };
-static_assert(std::meta::is_type(^^point));
-static_assert(std::meta::identifier_of(^^point) == "point");
-int main() { return 0; }
-'''),
-    "contracts": (["-fcontracts"], '''int positive(int x) pre(x > 0) post(r: r > 0) { return x; }
-int main() { contract_assert(positive(1) == 1); return 0; }
-'''),
-    "execution": ([], '''import std;
-int main() {
-    auto result = std::this_thread::sync_wait(std::execution::just(42));
-    return result && std::get<0>(*result) == 42 ? 0 : 1;
+PROBE_ROOT = Path(__file__).resolve().parents[2] / "assets/probes"
+FEATURE_FLAGS = {
+    "expected": [],
+    "print": [],
+    "inplace_vector": [],
+    "pack_indexing": [],
+    "reflection": ["-freflection"],
+    "contracts": ["-fcontracts"],
+    "execution": [],
+    "trivial_union": [],
 }
-'''),
-    "trivial_union": ([], '''import std;
-union storage { std::string value; };
-static_assert(std::is_trivially_default_constructible_v<storage>);
-static_assert(std::is_trivially_destructible_v<storage>);
-int main() { storage value; return 0; }
-'''),
-}
+FEATURES = {name: (flags, (PROBE_ROOT / f"{name}.cpp").read_text(encoding="utf-8"))
+            for name, flags in FEATURE_FLAGS.items()}
 
 
 def find_compiler(value: str) -> str:

@@ -92,6 +92,12 @@ an updated, tested recipe. The compiler has no upper-version restriction. You ca
 install CMake separately in a virtual environment with `pip install cmake==4.4.4`;
 this is optional setup, not a CLI dependency.
 
+`init --require <feature>` copies the same recipe used by doctor into
+`tests/features/`, registers it with CTest and adds the required flags to the
+generated CMake presets. This checks the feature inside the CMake/module build
+as well as through the standalone compiler probe. Modify those samples into your
+own product tests as the project grows.
+
 On MinGW, some packages require libstdc++exp for print. The tool/template detects
 the archive through the selected GCC. `stderr` is often a macro and is not made
 available by `import std`; the starter uses `std::cerr` for diagnostics. Windows

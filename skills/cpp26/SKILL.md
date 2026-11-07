@@ -67,6 +67,10 @@ Read [modules and builds](references/modules.md) for module/CMake changes,
 [modern C++ decisions](references/idioms.md) for API and language choices, and
 [performance](references/performance.md) when optimizing. Read only what the task
 needs. The starter under `assets/starter/` is executable reference code.
+For exact modern syntax, use the runnable examples under `assets/probes/`:
+`reflection.cpp` implements enum-to-name with reflection/expansion statements;
+`contracts.cpp` preserves external validation; `inplace_vector.cpp` tests capacity
+failure. Other files match the feature names listed by `doctor --help`.
 
 ## Generate or verify
 
@@ -77,6 +81,7 @@ python <skill-directory>/scripts/cppe.py verify ./myapp --cxx /path/to/g++ --bui
 ```
 
 `init` requires an empty destination and does not install the skill automatically.
+Required feature recipes become additional CTest executables in the new project.
 `verify` enforces required probes, strict lexical policy, CMake build and CTest.
 Run ASan/UBSan on a supported Linux GCC configuration with `--sanitize`. Do not
 claim sanitizer coverage from a normal build or performance from a Debug run.
