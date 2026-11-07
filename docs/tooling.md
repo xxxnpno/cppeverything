@@ -89,7 +89,7 @@ alone cannot identify every local rebuild.
 
 The CMake gate is pinned to verified **4.4.x**. New CMake minor versions require
 an updated, tested recipe. The compiler has no upper-version restriction. You can
-install CMake separately in a virtual environment with `pip install cmake==4.4.1`;
+install CMake separately in a virtual environment with `pip install cmake==4.4.4`;
 this is optional setup, not a CLI dependency.
 
 On MinGW, some packages require libstdc++exp for print. The tool/template detects

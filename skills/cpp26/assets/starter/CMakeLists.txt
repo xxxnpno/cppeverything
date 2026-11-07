@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 4.4...4.4)
 
 # Experimental import-std identifiers are versioned by CMake, not universal constants.
-# Verified against Kitware/CMake v4.4.1 Help/dev/experimental.rst.
+# Verified against Kitware/CMake v4.4.4 Help/dev/experimental.rst.
 if(CMAKE_VERSION VERSION_GREATER_EQUAL 4.5)
   message(FATAL_ERROR "This template verifies CMake 4.4.x. Check the import-std gate for your CMake version before updating this guard.")
 endif()

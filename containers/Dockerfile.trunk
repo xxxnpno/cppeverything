@@ -20,7 +20,7 @@ RUN mkdir /tmp/gcc-source /tmp/gcc-build \
     && make install \
     && rm -rf /tmp/gcc-source /tmp/gcc-build
 RUN python3 -m venv /opt/cppe-tools \
-    && /opt/cppe-tools/bin/pip install --no-cache-dir cmake==4.4.1
+    && /opt/cppe-tools/bin/pip install --no-cache-dir cmake==4.4.4
 ENV PATH="/opt/gcc-trunk/bin:/opt/cppe-tools/bin:${PATH}"
 ENV LD_LIBRARY_PATH="/opt/gcc-trunk/lib64:/opt/gcc-trunk/lib"
 WORKDIR /workspace

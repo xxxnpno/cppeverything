@@ -44,4 +44,4 @@ a build passing does not establish that editor navigation works.
 
 Sources: [GCC modules](https://gcc.gnu.org/onlinedocs/gcc/C_002b_002b-Modules.html),
 [CMake modules](https://cmake.org/cmake/help/latest/manual/cmake-cxxmodules.7.html),
-[CMake 4.4.1 experimental features](https://github.com/Kitware/CMake/blob/v4.4.1/Help/dev/experimental.rst).
+[CMake 4.4.4 experimental features](https://github.com/Kitware/CMake/blob/v4.4.4/Help/dev/experimental.rst).

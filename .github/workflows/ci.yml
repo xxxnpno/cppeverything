@@ -40,7 +40,7 @@ jobs:
           apt-get update
           apt-get install -y --no-install-recommends python3 python3-venv ninja-build
           python3 -m venv /opt/cppe-tools
-          /opt/cppe-tools/bin/pip install cmake==4.4.1
+          /opt/cppe-tools/bin/pip install cmake==4.4.4
           echo /opt/cppe-tools/bin >> "$GITHUB_PATH"
       - name: Tooling tests
         run: python -m unittest discover -s tests -v

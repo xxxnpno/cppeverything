@@ -45,6 +45,6 @@ compiler. Cross-vendor comparison needs real adapters and is not claimed in v0.1
 - [GCC C++ options](https://gcc.gnu.org/onlinedocs/gcc/C_002b_002b-Dialect-Options.html): reflection/contracts flags.
 - [libstdc++ using](https://gcc.gnu.org/onlinedocs/libstdc++/manual/using.html): additional linkage requirements.
 - [CMake module support](https://cmake.org/cmake/help/latest/manual/cmake-cxxmodules.7.html)
-  and [4.4.1 experimental gate](https://github.com/Kitware/CMake/blob/v4.4.1/Help/dev/experimental.rst).
+  and [4.4.4 experimental gate](https://github.com/Kitware/CMake/blob/v4.4.4/Help/dev/experimental.rst).
 - [Agent Skills specification](https://agentskills.io/specification) and
   [Claude plugin manifests](https://code.claude.com/docs/en/plugins-reference).
