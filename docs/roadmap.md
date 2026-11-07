@@ -1,8 +1,10 @@
 # Roadmap
 
-Version 0.3 combines the GCC feedback loop, source-backed recipes, independent
-artifact graders and native plugin entry points with behavioral port checks,
-paired process measurements and a complete Python-to-C++ case study.
+Version 0.4 combines the GCC feedback loop, source-backed recipes, independent
+artifact graders and native plugins with behavioral port checks, paired process
+measurements and complete CLI/native-library case studies. C/Python/C++ consumers
+exercise ownership, numeric width, exception translation and leak checking.
+Recorded release/source-built-trunk results preserve exact compiler evidence.
 Future work should be driven by failing real examples and measured agent behavior.
 
 - Extend exact feature recipes and product-scale examples as GCC evolves. Keep

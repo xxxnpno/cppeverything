@@ -4,6 +4,12 @@ Use this when a C++ component interacts with C, Python/Rust/managed runtimes,
 plugins, shared libraries or platform APIs. The public contract includes memory,
 errors and lifecycle as well as function signatures.
 
+For an executable example, run `scripts/cppe.py port example <empty-directory>
+--library` from this skill's actual location. It supplies a C++26 library with
+five C entry points, a C11 consumer, a typed Python binding and the same 76-case
+ledger contract. `function_ref` is used synchronously inside the exception
+adapter. Read the generated `NATIVE_CONTRACT.md` before changing its API.
+
 ## Own the boundary
 
 Define which component allocates, releases and may retain every object/buffer.
@@ -65,6 +71,15 @@ callback is retained. See [function_ref](https://eel.is/c++draft/func.wrap.ref).
 Runtime locks, interpreter shutdown and thread attachment are runtime-specific.
 Read the owning runtime/FFI documentation and test the actual binding. Batch
 small operations where call/serialization overhead dominates the useful work.
+
+For ctypes, declare every `argtypes`/`restype`, select the correct calling
+convention and represent pointer-width handles, size_t and int64 accurately.
+CDLL foreign calls release the GIL: Python reference ownership alone does not
+serialize a native read against close. The example retains the DLL, creates its
+Python owner before native allocation, locks handle operations and returns owned
+Python rows. Context management releases the native handle exactly once.
+
+Source: [Python ctypes](https://docs.python.org/3/library/ctypes.html).
 
 ## Platform wrappers and packaging
 

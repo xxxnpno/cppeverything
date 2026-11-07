@@ -16,6 +16,10 @@ explicit `--candidate <executable>` override. See the
 [manifest/execution reference](../skills/cpp26/references/porting.md).
 
 This interface executes the declared commands and captures bounded binary output.
+`port example <directory> --library` also generates a C++26 native library and
+C/Python consumers. Its `port-native.json` checks the Python application through
+the binding; CTest runs the full corpus in-process. See
+[native-library walkthrough](native-library.md) for ABI, loader and sanitizer scope.
 It compares finite CLI cases; use application tests for other effects. Reports
 record failed/blocked cases as well as successful checks, and suppress ratios
 when correctness, repeat stability or selected-artifact consistency fails.
@@ -188,6 +192,9 @@ the ASan/UBSan check. Clangd may not consume GCC BMIs; no editor-compatibility c
 follows from a successful GCC build.
 
 ## Testing GCC trunk
+
+The [recorded compiler evidence](toolchain-evidence.md) includes the first passing
+official-source GCC 17 run, its exact revision and the tested toolkit commit.
 
 The `GCC trunk` workflow runs on changes to its Dockerfile/workflow and accepts
 manual `workflow_dispatch`. It compiles official GCC source, which can take tens

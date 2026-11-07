@@ -1,5 +1,11 @@
 # Working on cppeverything
 
+For native ABI/binding changes run tests/integration_native.py. Verify actual C
+and Python consumers, all corpus ids, exported symbols and compiled mutation
+controls. Keep C++ exceptions/standard-library layouts inside the C++ boundary.
+Experimental C++ flags must not reach C sources. The Python sanitizer host uses
+the selected GCC's libasan; report its per-host leak-checking scope accurately.
+
 The product helps coding agents use the newest verified C++ features, initially
 with GCC, named modules and no application preprocessor directives. All public
 content is English. Preserve compiler honesty: a tested snippet is not a complete

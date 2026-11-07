@@ -1,0 +1,9 @@
+CPPE_LEDGER_1 {
+    global:
+        cppe_ledger_abi_version;
+        cppe_ledger_open;
+        cppe_ledger_close;
+        cppe_ledger_count;
+        cppe_ledger_read;
+    local: *;
+};

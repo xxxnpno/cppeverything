@@ -49,6 +49,7 @@ def main(argv: list[str] | None = None) -> int:
     ports = command.add_subparsers(dest="port_command", required=True)
     example = ports.add_parser("example", help="Generate the complete Python-to-C++ ledger case study")
     example.add_argument("path")
+    example.add_argument("--library", action="store_true", help="Also build a C ABI library, Python binding and C consumer")
     example.add_argument("--agent", choices=["codex", "claude", "portable"])
     for name in ("check", "bench"):
         port = ports.add_parser(name, help="Compare exact CLI behavior" if name == "check" else "Check behavior before paired process benchmarks")
@@ -107,7 +108,7 @@ def main(argv: list[str] | None = None) -> int:
             raise ValueError("--timeout must be positive")
         if args.command == "port":
             if args.port_command == "example":
-                print(json.dumps(ledger_example(Path(args.path), args.agent), indent=2))
+                print(json.dumps(ledger_example(Path(args.path), args.agent, library=args.library), indent=2))
                 return 0
             report = run_port(Path(args.manifest), benchmark=args.port_command == "bench",
                               runs=getattr(args, "runs", 7), warmup=getattr(args, "warmup", 1),

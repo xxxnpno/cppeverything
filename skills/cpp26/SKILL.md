@@ -106,7 +106,9 @@ checks all cases before collecting paired process timings. Preserve the manifest
 fixtures, source revision and raw report. These checks cover finite CLI cases;
 use product-specific tests for side effects, services and foreign-runtime calls.
 `port example <empty-directory>` generates an executable Python-to-C++ ledger
-case study with its contract and 74 behavioral cases.
+case study with its contract and 76 behavioral cases. Add `--library` for a C ABI,
+typed Python binding, C11 consumer and in-process corpus checks; read
+[boundaries](references/boundaries.md) for that workflow.
 
 ## Generate or verify
 

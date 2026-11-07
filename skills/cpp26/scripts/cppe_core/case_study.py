@@ -9,9 +9,9 @@ import shutil
 from .scaffold import SKILL_ROOT, init_project, install_skill
 
 
-def ledger_example(destination: Path, agent: str | None = None) -> dict:
+def ledger_example(destination: Path, agent: str | None = None, *, library: bool = False) -> dict:
     destination = destination.resolve()
-    init_project(destination, "cppe_ledger", [])
+    init_project(destination, "cppe_ledger", ["function_ref"] if library else [])
     for relative in ("src/total.cpp", "src/total.cppm", "tests/total_test.cpp"):
         (destination / relative).unlink()
     source = SKILL_ROOT / "assets/ports/ledger"
@@ -59,6 +59,10 @@ endif()
     case("terminal-cr", b"a\t1\r", b"a\t1\n")
     case("negative-zero", b"a\t-0", b"a\t0\n")
     case("extremes", b"a\t-9223372036854775808\na\t9223372036854775807", b"a\t-1\n")
+    case("full-width-output", b"large\t9223372036854775807\nsmall\t-9223372036854775808",
+         b"large\t9223372036854775807\nsmall\t-9223372036854775808\n")
+    case("beyond-binary64-exact-integer", b"a\t9007199254740993\nb\t-9007199254740993",
+         b"a\t9007199254740993\nb\t-9007199254740993\n")
     case("positive-prefix-overflow", b"a\t9223372036854775807\na\t1\na\t-1", error="overflow")
     case("negative-prefix-overflow", b"a\t-9223372036854775808\na\t-1", error="overflow")
     case("numeric-range", b"a\t9223372036854775808", error="overflow")
@@ -116,7 +120,36 @@ endif()
                                             "src/platform_windows.cpp", "src/platform_posix.cpp"]},
                 "cases": cases}
     (destination / "port.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+    if library:
+        _native_extension(destination, manifest)
     if agent:
         install_skill(destination, agent)
     return {"project": str(destination), "manifest": str(destination / "port.json"),
-            "cases": len(cases), "benchmark_cases": 3, "seed": 261107}
+            "cases": len(cases), "benchmark_cases": 3, "seed": 261107, "native_library": library}
+
+
+def _native_extension(destination: Path, manifest: dict) -> None:
+    shutil.copytree(SKILL_ROOT / "assets/ports/native_ledger", destination, dirs_exist_ok=True)
+    cmake = (destination / "CMakeLists.txt").read_text(encoding="utf-8")
+    cmake = cmake.replace("project(cppe_ledger", "set(CMAKE_POSITION_INDEPENDENT_CODE ON)\nproject(cppe_ledger")
+    cmake = cmake.replace("LANGUAGES CXX)", "LANGUAGES C CXX)")
+    cmake += '\ninclude(cmake/native.cmake)\n'
+    (destination / "CMakeLists.txt").write_text(cmake, encoding="utf-8")
+    policy = (destination / "cppe.toml").read_text(encoding="utf-8").replace(
+        'roots = ["src", "tests"]', 'roots = ["src", "tests", "include"]')
+    policy = policy.replace('allow_preprocessor = ["src/platform_windows.cpp"]',
+        'allow_preprocessor = ["src/platform_windows.cpp", "src/ledger_abi.cpp", "src/cpp_consumer.cpp", "tests/abi_guard_test.cpp", "include/cppe_ledger.h"]')
+    (destination / "cppe.toml").write_text(policy, encoding="utf-8")
+    native = json.loads(json.dumps(manifest))
+    filename = "cppe_ledger_native.dll" if os.name == "nt" else "libcppe_ledger_native.so"
+    native["name"] = "ledger-python-to-native-library"
+    native["candidate"]["argv"] = ["{python}", "{root}/consumer.py", "{root}/build/release/" + filename]
+    native["candidate"]["artifacts"] += ["binding.py", "consumer.py", "include/cppe_ledger.h",
+        "src/ledger_abi.cpp", "src/abi_guard.cppm", "src/abi_guard.cpp", "build/release/" + filename]
+    (destination / "port-native.json").write_text(json.dumps(native, indent=2) + "\n", encoding="utf-8")
+    cpp = json.loads(json.dumps(native))
+    cpp["name"] = "ledger-cpp-c-abi-consumer"
+    suffix = ".exe" if os.name == "nt" else ""
+    cpp["candidate"]["argv"] = ["{root}/build/release/cppe_ledger_cpp_consumer" + suffix]
+    cpp["candidate"]["artifacts"] += ["src/cpp_consumer.cpp"]
+    (destination / "port-cpp-consumer.json").write_text(json.dumps(cpp, indent=2) + "\n", encoding="utf-8")

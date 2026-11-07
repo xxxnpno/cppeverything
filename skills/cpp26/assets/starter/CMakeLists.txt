@@ -27,7 +27,9 @@ set(CPPE_FEATURE_FLAGS "" CACHE STRING "Verified GCC feature flags; applied to e
 option(CPPE_SANITIZE "Enable AddressSanitizer and UndefinedBehaviorSanitizer" OFF)
 
 # Apply feature flags before any application targets (including std module generation).
-add_compile_options(${CPPE_FEATURE_FLAGS})
+foreach(feature_flag IN LISTS CPPE_FEATURE_FLAGS)
+  add_compile_options("$<$<COMPILE_LANGUAGE:CXX>:${feature_flag}>")
+endforeach()
 add_compile_options(-Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -Werror)
 if(CPPE_SANITIZE)
   if(WIN32)

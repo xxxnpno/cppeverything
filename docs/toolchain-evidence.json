@@ -1,0 +1,108 @@
+{
+  "schema_version": 1,
+  "recorded_on": "2026-11-08",
+  "scope": "Exact catalog recipes in a combined reflection/contracts GCC profile; no full-proposal conformance, native-FFI or speed claim",
+  "toolkit_commit": "fdb31fca3fdf9adae0fa3addc2e84a76cad7df8f",
+  "catalog_recipe_count": 22,
+  "required": [
+    "reflection",
+    "contracts"
+  ],
+  "profile_flags": [
+    "-fcontracts",
+    "-freflection"
+  ],
+  "records": [
+    {
+      "compiler": "GCC 16.2.0",
+      "target_environment": "Linux x86-64, gcc:16.2.0-trixie",
+      "run_url": "https://github.com/xxxnpno/cppeverything/actions/runs/42420722071",
+      "job_id": 128548358689,
+      "supported_recipe_ids": [
+        "expected",
+        "print",
+        "inplace_vector",
+        "pack_indexing",
+        "reflection",
+        "contracts",
+        "optional_reference",
+        "optional_range",
+        "constexpr_exceptions",
+        "explicit_object_parameter",
+        "static_assert_message",
+        "deleted_reason",
+        "structured_binding_pack",
+        "concat_view",
+        "expansion_statements",
+        "saturation_arithmetic",
+        "function_ref",
+        "span_at"
+      ],
+      "unavailable_recipe_ids": [
+        "execution",
+        "trivial_union",
+        "hive",
+        "inplace_stop"
+      ],
+      "ctest_per_profile": 22,
+      "profiles": [
+        "Debug",
+        "Release",
+        "ASan+UBSan"
+      ],
+      "ledger_corpus_cases": 74
+    },
+    {
+      "compiler": "GCC 17.0.0 development",
+      "target_environment": "Linux x86-64, official GCC source built in Debian trixie container",
+      "gcc_source": {
+        "sha": "df809a029f522bc22265ad5ec0eb98f46421030e",
+        "date": "2026-11-07T21:42:47Z",
+        "url": "https://github.com/gcc-mirror/gcc/commit/df809a029f522bc22265ad5ec0eb98f46421030e"
+      },
+      "run": {
+        "id": 42420722082,
+        "head_sha": "fdb31fca3fdf9adae0fa3addc2e84a76cad7df8f",
+        "started_at": "2026-11-07T22:27:49Z",
+        "updated_at": "2026-11-07T23:05:53Z",
+        "conclusion": "success",
+        "url": "https://github.com/xxxnpno/cppeverything/actions/runs/42420722082"
+      },
+      "artifact_id": 13594846005,
+      "supported_recipe_ids": [
+        "expected",
+        "print",
+        "inplace_vector",
+        "pack_indexing",
+        "reflection",
+        "contracts",
+        "trivial_union",
+        "optional_reference",
+        "optional_range",
+        "constexpr_exceptions",
+        "explicit_object_parameter",
+        "static_assert_message",
+        "deleted_reason",
+        "structured_binding_pack",
+        "concat_view",
+        "expansion_statements",
+        "saturation_arithmetic",
+        "function_ref",
+        "span_at"
+      ],
+      "unavailable_recipe_ids": [
+        "execution",
+        "hive",
+        "inplace_stop"
+      ],
+      "ctest_per_profile": 23,
+      "profiles": [
+        "Debug",
+        "Release",
+        "ASan+UBSan"
+      ],
+      "ledger_corpus_cases": 74
+    }
+  ],
+  "interpretation": "Trunk additionally passed the exact trivial_union recipe in this snapshot. Failed optional recipes require their diagnostics read; failure alone is not a verdict on the entire facility. The v0.4 native-library study is a separate validation layer."
+}

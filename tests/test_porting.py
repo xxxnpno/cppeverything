@@ -233,7 +233,7 @@ class PortTests(unittest.TestCase):
         result = subprocess.run([sys.executable, str(destination / "scripts/cppe.py"), "port", "example", str(self.root / "ledger")],
                                 capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(json.loads(result.stdout)["cases"], 74)
+        self.assertEqual(json.loads(result.stdout)["cases"], 76)
         with self.assertRaises(ValueError):
             ledger_example(self.root / "ledger")
 

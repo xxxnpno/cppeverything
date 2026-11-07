@@ -14,12 +14,15 @@ what the selected compiler actually supports.
 For existing software, it also provides a behavioral porting workflow: compare
 the original and replacement on exact CLI results, then collect repeated paired
 measurements. The [Python-to-C++ ledger case study](docs/porting.md) is executable,
-with an explicit contract, 74 cases and controls that reject broken C++ ports.
+with an explicit contract, 76 cases and controls that reject broken C++ ports.
 
 The priority is **the newest useful implemented features**. Start with current GCC,
 compare released and trunk builds when relevant, and use verified reflection,
 contracts, bounded containers or other modern facilities where they fit. Missing
 support gets a diagnostic and an upgrade path, not a silent rollback to old C++.
+
+[Recorded GCC 16.2 and source-built GCC 17 evidence](docs/toolchain-evidence.md)
+includes exact revisions, recipe coverage and scope; it is a dated snapshot.
 
 ## Why this exists — and where Rust fits
 
@@ -61,6 +64,11 @@ Use your own manifest and corpus for a real program. See
 [porting guide](skills/cpp26/references/porting.md),
 [native boundaries](skills/cpp26/references/boundaries.md) and
 [concurrency](skills/cpp26/references/concurrency.md).
+
+For an in-process component, add `--library` to `port example`. The generated
+project includes a C++26 shared library, versioned C ABI, typed Python binding
+and real C11 consumer. The same corpus runs through the binding in each profile.
+See the [native-library walkthrough](docs/native-library.md).
 
 ## Create a new project
 
@@ -147,7 +155,7 @@ Example prompt after installation:
 | Command | Observable result |
 | --- | --- |
 | `features` | Search 22 source-backed recipes, with exact syntax, flags, caveats and primary references |
-| `port example` | Generate an inspectable Python-to-C++ ledger port and 74-case contract |
+| `port example` | Generate an inspectable Python-to-C++ ledger port and 76-case contract; `--library` adds C/Python consumers |
 | `port check` | Compare exact stdout/stderr bytes and exit status against the original and golden cases |
 | `port bench` | Require correctness, then collect raw paired process timings and artifact fingerprints |
 | `doctor` | Compile/link/run evidence for the catalog plus import std and named modules |

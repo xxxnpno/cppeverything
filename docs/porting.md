@@ -4,6 +4,9 @@ The ledger case study supplies a complete Python-to-C++ CLI replacement:
 source, an explicit [contract](../skills/cpp26/assets/ports/ledger/CONTRACT.md),
 named modules, a Python baseline and generated behavioral cases.
 
+For an in-process component with C/Python/C++ consumers, use the
+[native-library extension](native-library.md).
+
 ## Run it
 
 Use Python 3.11+, the supported GCC/libstdc++ module installation, CMake 4.4.x
@@ -39,7 +42,7 @@ success output. The contract defines error precedence and byte-level I/O.
 
 | Cases | Purpose |
 | --- | --- |
-| 31 explicit edges | Empty input, encoding/grammar failures, CRLF/control bytes, extremes, precedence and capacity/size limits |
+| 33 explicit edges | Empty input, encoding/grammar failures, CRLF/control bytes, full-width/precision outputs, precedence and limits |
 | 40 generated valid cases | Independently calculated balances/order with seed 261107 |
 | 3 sized workloads | 100, 10,000 and 50,000 records with independently calculated results |
 
@@ -59,7 +62,7 @@ python tests/integration_porting.py --sanitize --output reports/porting-controls
 ```
 
 This script owns a generated project and performs real builds/executions. It
-verifies Debug, Release and optional Linux ASan/UBSan, runs the 74-case contract
+verifies Debug, Release and optional Linux ASan/UBSan, runs the 76-case contract
 against every profile, and collects paired Release samples. It then rebuilds
 two mutations: reversed output ordering and partial stdout on errors. Both
 compile and must fail differential checking. Finally it restores/rebuilds the

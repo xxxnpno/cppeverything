@@ -1,5 +1,10 @@
 # Contributing
 
+For native-library/binding changes run `python tests/integration_native.py`
+(`--sanitize` on supported Linux). Inspect actual exports, require every corpus id,
+keep experimental C++ flags away from C sources, and preserve the ABI-version and
+narrowing controls. Document sanitizer-host exclusions and caller ownership.
+
 Make agents better at using current C++ through executable evidence. A new feature
 recipe should cite its official language/library/compiler source, contain a small
 compile/link/run probe, and include tests for the actual behavior it teaches.

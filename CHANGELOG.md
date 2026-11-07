@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.4.0 — 2026-11-08
+
+- Add an optional C++26 native-library port with a versioned five-function C ABI,
+  owned opaque handles, caller-owned outputs and explicit failure/lifetime contracts.
+- Supply real C11 and typed Python consumers. Protect read/close across GIL-releasing
+  calls, retain library ownership, and make Python cleanup idempotent.
+- Use synchronous function_ref in a tested noexcept exception adapter; verify
+  allocation, standard and non-standard exception status translation.
+- Run the independent corpus through the Python binding in each build profile,
+  including Linux ASan with the matching runtime preloaded; scope host leak checking.
+- Exercise the C ABI through a C++ RAII client under full native leak checking;
+  require a compiled no-release mutation to emit a LeakSanitizer diagnostic.
+- Add full-width and beyond-binary64-exact integer output fixtures after a compiled
+  narrowing control exposed a gap. The shared corpus now has 76 cases.
+- Inspect actual ELF/Windows exports; rebuild and reject ABI-version and integer-
+  narrowing mutations, restore the library and recheck consumer behavior.
+- Restrict C++ feature flags to C++ translation units and verify a mixed-language
+  reflection/contracts profile alongside the C consumer.
+
 ## 0.3.0 — 2026-11-07
 
 - Extend the searchable/probed catalog to 22 recipes with C++26 function_ref,
