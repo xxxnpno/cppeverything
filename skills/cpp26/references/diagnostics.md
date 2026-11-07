@@ -4,6 +4,14 @@ Read `verification.json` from the selected build directory. Its stages are
 source-policy, capabilities, build-profile, configure, build and test. A later
 skipped stage has established nothing about that layer.
 
+Compiler/build processes share the differential runner's bounded executor. A
+timeout stops the process group on POSIX and attempts process-tree cleanup on
+Windows, preserving partial diagnostics. Combined stdout/stderr above 8 MiB stops
+the process and reports `output_limit_exceeded`; it is a failed execution, not an
+unsupported-feature verdict. Saved diagnostics keep the first/last portions of
+both streams within the display budget. Inspect the explicit timeout/output-limit
+reason before attributing a failed probe to missing C++ implementation.
+
 | Observed failure | Inspect | Appropriate next step |
 | --- | --- | --- |
 | Required recipe fails | Exact command, source URL, flags and first compiler diagnostic | Distinguish recipe misuse, missing implementation and package defects; test the proposed correction or another compiler |

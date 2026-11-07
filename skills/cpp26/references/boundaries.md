@@ -56,6 +56,12 @@ does not extend its lifetime. For retained callbacks choose an owning callable
 and a lifetime protocol; for shared state also define synchronization.
 Unregistering a callback must define what happens to in-flight invocations.
 
+Use the catalog's C++26 `function_ref` recipe for a synchronous borrowed callback.
+Its successful probe does not make storing that reference safe. The actual
+callable/context must remain alive through every invocation. A templated callable
+parameter may also fit an inline API; choose an owning representation when the
+callback is retained. See [function_ref](https://eel.is/c++draft/func.wrap.ref).
+
 Runtime locks, interpreter shutdown and thread attachment are runtime-specific.
 Read the owning runtime/FFI documentation and test the actual binding. Batch
 small operations where call/serialization overhead dominates the useful work.

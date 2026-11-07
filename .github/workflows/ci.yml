@@ -44,26 +44,8 @@ jobs:
           echo /opt/cppe-tools/bin >> "$GITHUB_PATH"
       - name: Tooling tests
         run: python -m unittest discover -s tests -v
-      - name: Compiler capability evidence
-        run: python cppe.py doctor --require reflection --require contracts --output reports/capabilities.json
-      - name: Generate and verify Debug
-        run: |
-          python - <<'PY'
-          import json, sys
-          from pathlib import Path
-          sys.path.insert(0, 'skills/cpp26/scripts')
-          from cppe_core.catalog import FEATURES
-          from cppe_core.scaffold import init_project
-          evidence = json.loads(Path('reports/capabilities.json').read_text())
-          selected = [name for name in FEATURES if evidence['features'][name]['supported']]
-          init_project(Path('build/sample'), 'ci_sample', selected)
-          print('Testing combined profile:', selected)
-          PY
-          python cppe.py verify build/sample --output reports/debug-verification.json
-      - name: Verify Release
-        run: python cppe.py verify build/sample --build-type Release --output reports/release-verification.json
-      - name: Verify ASan and UBSan
-        run: python cppe.py verify build/sample --sanitize --output reports/sanitizer-verification.json
+      - name: Discover and verify every successful recipe together
+        run: python tests/integration_compiler.py --sanitize
       - name: Independent evaluator positive and negative controls
         if: matrix.image == 'gcc:16.2.0-trixie'
         run: python tests/integration_evaluations.py --output reports/evaluation-controls.json

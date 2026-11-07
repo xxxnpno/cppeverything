@@ -52,6 +52,13 @@ Choosing senders/coroutines still requires an available scheduler, ownership and
 cancellation design. A coroutine frame can retain references after the initiating
 scope ends. Audit captures and suspension points; syntax does not create lifetime.
 
+The `inplace_stop` catalog recipe checks C++26 locally owned stop state, normal
+callback invocation and late registration after stop. The immovable source must
+outlive its tokens/callbacks. It is not a universal replacement for the
+`std::stop_token` passed by jthread, and its probe does not establish scheduler
+availability. Consult [in-place stop sources](https://eel.is/c++draft/stopsource.inplace)
+and probe the actual integration before selecting it.
+
 Exercise concurrency through invariants and repeated schedules without relying
 on arbitrary sleeps as proof of ordering. Run a separate TSan build where the
 target/toolchain supports it; ASan/UBSan do not establish race freedom. Test the

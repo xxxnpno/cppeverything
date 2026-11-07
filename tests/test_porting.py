@@ -15,10 +15,40 @@ from cppe_core.case_study import ledger_example
 from cppe_core.cli import main
 from cppe_core.execution import Observation, observe
 from cppe_core.porting import load_manifest, run_port
+from cppe_core.process import run
 from cppe_core.scaffold import install_skill
 
 
 class ExecutionTests(unittest.TestCase):
+    @unittest.skipUnless(os.name == "nt", "Windows implicit batch interpretation")
+    def test_batch_file_requires_an_explicit_interpreter(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            script = Path(temporary) / "implicit.cmd"
+            marker = Path(temporary) / "ran.txt"
+            script.write_text('@echo unexpected>ran.txt\n')
+            result = observe([str(script)], Path(temporary))
+            self.assertEqual(result.failure, "launch")
+            self.assertIn("interpreter", result.detail)
+            self.assertFalse(marker.exists())
+
+    def test_build_runner_kills_descendant_before_it_can_commit_a_side_effect(self):
+        import time
+        with tempfile.TemporaryDirectory() as temporary:
+            marker = Path(temporary) / "survived.txt"
+            child = "import time; from pathlib import Path; time.sleep(1.5); Path(" + repr(str(marker)) + ").write_text('survived')"
+            parent = "import subprocess,sys,time; subprocess.Popen([sys.executable,'-c'," + repr(child) + "]); print('started',flush=True); time.sleep(5)"
+            observed = run([sys.executable, "-c", parent], ROOT, timeout=0.5)
+            self.assertTrue(observed["timed_out"])
+            self.assertIn("started", observed["output"])
+            time.sleep(1.7)
+            self.assertFalse(marker.exists(), "Compiler/build descendants must not continue after timeout")
+
+    def test_build_output_limit_is_reported_without_accepting_partial_success(self):
+        observed = run([sys.executable, "-c", "print('x'*100000)"], ROOT, output_limit=8192)
+        self.assertTrue(observed["output_limit_exceeded"])
+        self.assertNotEqual(observed["returncode"], 0)
+        self.assertIn("exceeded", observed["output"])
+
     def test_binary_output_and_literal_arguments_survive(self):
         observed = observe([sys.executable, "-c", "import sys; sys.stdout.buffer.write(sys.stdin.buffer.read()); "
                             "sys.stderr.buffer.write(sys.argv[1].encode())", "$(echo no); & literal"],
@@ -68,6 +98,43 @@ class PortTests(unittest.TestCase):
         self.assertTrue(report["ok"])
         self.assertEqual(report["cases"][0]["reference"]["stdout"]["bytes"], 4)
         self.assertTrue(report["artifacts_unchanged"])
+
+    def test_relative_path_search_is_based_on_command_cwd_and_selected_environment(self):
+        directory = self.root / "isolated/bin"
+        directory.mkdir(parents=True)
+        executable = directory / ("local-tool.exe" if os.name == "nt" else "local-tool")
+        executable.write_bytes(b"test-only executable resolution fixture")
+        executable.chmod(0o755)
+        self.document["candidate"] = {"argv": [executable.name], "cwd": "isolated", "env": {"PATH": "bin"}}
+        self.save()
+        _, commands, *_ = load_manifest(self.path)
+        self.assertEqual(Path(commands["candidate"].argv[0]), executable)
+
+    @unittest.skipUnless(os.name == "posix", "POSIX virtualenv interpreter symlinks")
+    def test_executable_symlink_preserves_virtual_environment_identity(self):
+        import venv
+        environment = self.root / "environment"
+        venv.EnvBuilder(with_pip=False, symlinks=True).create(environment)
+        interpreter = environment / "bin/python"
+        command = {"argv": [str(interpreter), "-c", "import sys; print(sys.prefix)"]}
+        self.document["reference"] = self.document["candidate"] = command
+        self.document["cases"] = [{"id": "venv", "expect": {"returncode": 0, "stdout": str(environment) + "\n"}}]
+        self.save()
+        report = run_port(self.path)
+        self.assertTrue(report["ok"], report["cases"])
+
+    @unittest.skipUnless(os.name == "posix", "POSIX symlink mutation control")
+    def test_retargeted_artifact_symlink_invalidates_provenance(self):
+        (self.root / "before").write_text("before")
+        (self.root / "after").write_text("after")
+        (self.root / "selected").symlink_to("before")
+        self.document["candidate"]["artifacts"] = ["selected"]
+        self.document["candidate"]["argv"] = ["{python}", "-c", "from pathlib import Path; import sys; "
+            "Path('selected').unlink(); Path('selected').symlink_to('after'); sys.stdout.buffer.write(sys.stdin.buffer.read())"]
+        self.save()
+        report = run_port(self.path)
+        self.assertEqual(report["exit_code"], 2)
+        self.assertFalse(report["artifacts_unchanged"])
 
     def test_same_bad_reference_and_candidate_cannot_pass(self):
         self.document["cases"][0]["expect"]["stdout"] = "different"

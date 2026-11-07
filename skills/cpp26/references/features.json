@@ -354,6 +354,63 @@
         "integer"
       ],
       "recipe": "saturation_arithmetic.cpp"
+    },
+    {
+      "id": "function_ref",
+      "title": "Borrowed synchronous callbacks",
+      "standard": 26,
+      "flags": [],
+      "papers": [
+        "P0792"
+      ],
+      "use_when": "Pass a callable without ownership when every invocation completes within its lifetime.",
+      "caveat": "Do not retain the wrapper beyond the callable's lifetime; choose an owning callable for asynchronous retention.",
+      "source_url": "https://eel.is/c++draft/func.wrap.ref",
+      "keywords": [
+        "callback",
+        "callable",
+        "borrow",
+        "function"
+      ],
+      "recipe": "function_ref.cpp"
+    },
+    {
+      "id": "span_at",
+      "title": "Checked span element access",
+      "standard": 26,
+      "flags": [],
+      "papers": [
+        "P2821"
+      ],
+      "use_when": "Use exception-based bounds checking for indexed access when the interface permits that failure mode.",
+      "caveat": "The probe checks out_of_range behavior; choose explicit validation/expected when the API requires typed input errors.",
+      "source_url": "https://eel.is/c++draft/span.elem",
+      "keywords": [
+        "bounds",
+        "span",
+        "index",
+        "checked"
+      ],
+      "recipe": "span_at.cpp"
+    },
+    {
+      "id": "inplace_stop",
+      "title": "Locally owned cancellation state",
+      "standard": 26,
+      "flags": [],
+      "papers": [
+        "P2300"
+      ],
+      "use_when": "Use cooperative cancellation with an immovable source whose lifetime encloses its tokens and callbacks.",
+      "caveat": "Tokens/callbacks do not own the source. This sample does not establish execution scheduler support or jthread interoperability.",
+      "source_url": "https://eel.is/c++draft/stopsource.inplace",
+      "keywords": [
+        "stop",
+        "cancellation",
+        "callback",
+        "concurrency"
+      ],
+      "recipe": "inplace_stop.cpp"
     }
   ]
 }

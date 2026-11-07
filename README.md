@@ -146,7 +146,7 @@ Example prompt after installation:
 
 | Command | Observable result |
 | --- | --- |
-| `features` | Search 19 source-backed recipes, with exact syntax, flags, caveats and primary references |
+| `features` | Search 22 source-backed recipes, with exact syntax, flags, caveats and primary references |
 | `port example` | Generate an inspectable Python-to-C++ ledger port and 74-case contract |
 | `port check` | Compare exact stdout/stderr bytes and exit status against the original and golden cases |
 | `port bench` | Require correctness, then collect raw paired process timings and artifact fingerprints |
@@ -256,9 +256,10 @@ CI runs Python tests, a pinned GCC release, a moving latest image, all recipes t
 passed discovery in a combined CMake profile, Debug/Release, Linux ASan/UBSan and
 independent evaluator controls, and the ledger port's differential/mutation checks.
 The ledger is checked in Debug, Release and Linux ASan/UBSan profiles. Shared-CI
-timings are diagnostic and never a speed threshold. An opt-in
+timings are diagnostic and never a speed threshold. A separate
 [GCC trunk workflow](.github/workflows/trunk.yml) builds official source and saves
-the exact revision with its probe evidence. The
+the exact revision with its probe evidence. It runs on source-build recipe changes
+and can be dispatched manually with a specific GCC revision. The
 [trunk guide](docs/tooling.md#testing-gcc-trunk) explains the cost and reproduction.
 
 Start at [the skill](skills/cpp26/SKILL.md), [tooling](docs/tooling.md),

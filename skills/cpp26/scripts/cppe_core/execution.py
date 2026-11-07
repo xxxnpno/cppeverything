@@ -50,6 +50,9 @@ def observe(argv: list[str], cwd: Path, stdin: bytes = b"", *, timeout: float = 
     if timeout <= 0 or output_limit <= 0:
         raise ValueError("Timeout and output limit must be positive")
     started = time.perf_counter()
+    if os.name == "nt" and Path(argv[0]).suffix.lower() in {".bat", ".cmd"}:
+        return Observation(None, b"", b"", time.perf_counter() - started, "launch",
+                           "Batch files require an explicitly selected command interpreter; use an executable or name the interpreter in argv")
     try:
         process = subprocess.Popen(argv, cwd=cwd, stdin=subprocess.PIPE,
                                    stdout=subprocess.PIPE, stderr=subprocess.PIPE,

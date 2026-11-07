@@ -49,7 +49,7 @@ python cppe.py doctor --cxx /path/to/g++ --require reflection --require contract
 ```
 
 The default required profile is named modules, expected and print; import std is
-an unavoidable prerequisite. Full doctor explores the 19-recipe catalog; optional
+an unavoidable prerequisite. Full doctor explores the 22-recipe catalog; optional
 failures remain visible. Use `features` or command help for current identifiers.
 Repeat `--require` to make a feature fatal. `--required-only` restricts probing to
 baseline/requested facilities. Required flags are combined so that sample profile
@@ -189,11 +189,15 @@ follows from a successful GCC build.
 
 ## Testing GCC trunk
 
-The `GCC trunk` workflow is opt-in (`workflow_dispatch`). It compiles official GCC
-source, which can take tens of minutes and substantial memory. `master` discovers
+The `GCC trunk` workflow runs on changes to its Dockerfile/workflow and accepts
+manual `workflow_dispatch`. It compiles official GCC source, which can take tens
+of minutes and substantial memory. `master` discovers
 new support. Supply an official `gcc-mirror/gcc` SHA to reproduce a specific build.
 The workflow records the resolved revision in its artifacts; it does not alter
-the user's host compiler or publish a container image.
+the user's host compiler or publish a container image. Release/latest and trunk
+share `tests/integration_compiler.py`: all discovered recipes are generated
+together and checked in Debug, Release and Linux ASan/UBSan. Trunk also runs the
+ledger differential/mutation controls. The source-build job has a 120-minute cap.
 
 Locally, with Docker:
 

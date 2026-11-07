@@ -37,11 +37,18 @@ about current facilities while implementation claims come from the exact compile
 and library configuration. A large paper index or a modernization table cannot
 establish that an application links or that a runtime property holds.
 
-The resulting changes are executable: 19 recipe entries feed discovery/probes and
+Version 0.2's resulting changes are executable: 19 recipe entries feed discovery/probes and
 generated CTests; the verifier records stage outcomes and tests combined flags;
 two task graders own their build/test harnesses. Positive solutions and known-bad
 controls test the graders. These controls do not measure model improvement or
 prove that a host routed a real request to the skill.
+
+The next research pass extends this into behavioral porting and paired process
+measurement. It inspects parser compatibility/validation and benchmark practice
+in Ada, fast_float, simdjson and Google Benchmark. The ledger case study and
+mutation controls exercise those decisions; see [porting](porting.md) and
+[source identities](porting-research.json). The current catalog has 22 recipes,
+including borrowed callbacks, checked span access and in-place cancellation.
 
 ## What the request means technically
 

@@ -8,7 +8,6 @@ import math
 import os
 from pathlib import Path
 import platform
-import shutil
 import statistics
 import sys
 
@@ -95,6 +94,25 @@ class Case:
     benchmark: bool
 
 
+def _executable(value, cwd, env):
+    if "/" in value or "\\" in value:
+        paths = [cwd / value]
+    else:
+        directories = [cwd / item for item in os.get_exec_path(env)]
+        if os.name == "nt":
+            directories.insert(0, cwd)
+        paths = [directory / value for directory in directories]
+    extensions = [""]
+    if os.name == "nt" and not Path(value).suffix:
+        extensions += [extension.lower() for extension in env.get("PATHEXT", ".COM;.EXE;.BAT;.CMD").split(";") if extension]
+    for path in paths:
+        for extension in extensions:
+            candidate = Path(str(path) + extension)
+            if candidate.is_file() and os.access(candidate, os.X_OK):
+                return Path(os.path.abspath(candidate))
+    return Path(os.path.abspath(cwd / value))
+
+
 def load_manifest(path: Path):
     path = path.resolve()
     root = path.parent
@@ -135,15 +153,11 @@ def load_manifest(path: Path):
                 any(not isinstance(key, str) or not key or "=" in key or "\0" in key or
                     not isinstance(value, str) or "\0" in value for key, value in overrides.items())):
             raise ValueError(f"{actor}.env must map valid environment names to strings")
-        env = dict(os.environ, **overrides)
-        executable = argv[0]
-        if "/" in executable or "\\" in executable:
-            resolved = (cwd / executable).resolve()
-        else:
-            located = shutil.which(executable, path=env.get("PATH"))
-            resolved = Path(located).resolve() if located else cwd / executable
+        normalized = {key.upper() if os.name == "nt" else key: value for key, value in overrides.items()}
+        env = dict(os.environ, **normalized)
+        resolved = _executable(argv[0], cwd, env)
         argv[0] = str(resolved)
-        artifacts = [(root / expand(item)).resolve() for item in
+        artifacts = [Path(os.path.abspath(root / expand(item))) for item in
                      _strings(record.get("artifacts", []), actor + ".artifacts")]
         for artifact in artifacts:
             if not artifact.is_file():
@@ -218,7 +232,7 @@ def run_port(path: Path, *, benchmark=False, runs=7, warmup=1, candidate: str | 
     path = path.resolve()
     name, commands, cases, timeout, limit, manifest_hash = load_manifest(path)
     if candidate:
-        replacement = Path(candidate).resolve()
+        replacement = Path(os.path.abspath(candidate))
         commands["candidate"].argv[0] = str(replacement)
         commands["candidate"].artifacts[0] = replacement
     if benchmark and not any(case.benchmark for case in cases):

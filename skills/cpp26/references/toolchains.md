@@ -23,7 +23,7 @@ build-recipe boundary, not a reason to avoid a newer compiler.
 ## Use the reports correctly
 
 Full `doctor` checks import std, a two-translation-unit named module and the
-19 recipes in the [feature catalog](features.json). Use `features "query" --source`
+22 recipes in the [feature catalog](features.json). Use `features "query" --source`
 to inspect their exact syntax, flags and primary references. Each successful
 feature result means **this exact sample compiled, linked and executed**.
 It does not mean the entire proposal or standard is implemented. Failed optional
@@ -48,8 +48,11 @@ toolchains. The tool does not install or update a compiler on the host.
 ## Reproducible and moving checks
 
 The repository CI tests a pinned GCC image and a moving `gcc:latest` image. An
-optional trunk workflow builds official GCC source at a selected revision and
-uploads both the revision and capability evidence. A moving image/branch discovers
+separate trunk workflow builds official GCC source at a selected revision and
+uploads both the revision and capability evidence. It runs when its source-build
+recipe changes and accepts manual dispatch with a specific revision. The same
+pipeline tests discovered recipes together and runs the ledger port in instrumented
+and normal profiles. A moving image/branch discovers
 new support; a pinned revision reproduces it. Neither result proves the absence
 of compiler bugs. Re-run relevant product tests before adopting a toolchain.
 

@@ -1,7 +1,8 @@
 """Bounded subprocesses with argument arrays, never shell interpolation."""
 from pathlib import Path
-import subprocess
-import time
+import locale
+
+from .execution import observe
 
 
 def diagnostics(stdout: str, stderr: str, limit: int = 16000) -> tuple[str, bool]:
@@ -19,26 +20,22 @@ def diagnostics(stdout: str, stderr: str, limit: int = 16000) -> tuple[str, bool
     return clip(stdout, stdout_budget) + clip(stderr, stderr_budget), True
 
 
-def run(command: list[str], cwd: Path, timeout: int = 180) -> dict:
-    started = time.monotonic()
-    try:
-        result = subprocess.run(command, cwd=cwd, capture_output=True, text=True,
-                                errors="replace", timeout=timeout, shell=False)
-        output, truncated = diagnostics(result.stdout, result.stderr)
-        return {"command": command, "returncode": result.returncode,
-                "output": output, "output_truncated": truncated,
-                "seconds": round(time.monotonic() - started, 3)}
-    except subprocess.TimeoutExpired as error:
-        stdout = error.stdout or b""
-        stderr = error.stderr or b""
-        if isinstance(stdout, bytes):
-            stdout = stdout.decode(errors="replace")
-        if isinstance(stderr, bytes):
-            stderr = stderr.decode(errors="replace")
-        output, truncated = diagnostics(stdout, stderr)
-        return {"command": command, "returncode": -1, "output": output + f"\nTimed out after {timeout}s",
-                "output_truncated": truncated, "timed_out": True,
-                "seconds": round(time.monotonic() - started, 3)}
-    except OSError as error:
-        return {"command": command, "returncode": -1, "output": str(error), "launch_error": True,
-                "seconds": round(time.monotonic() - started, 3)}
+def run(command: list[str], cwd: Path, timeout: int = 180, *, output_limit: int = 8 * 1024 * 1024) -> dict:
+    observed = observe(command, cwd, timeout=timeout, output_limit=output_limit)
+    encoding = locale.getpreferredencoding(False)
+    output, truncated = diagnostics(observed.stdout.decode(encoding, errors="replace"),
+                                    observed.stderr.decode(encoding, errors="replace"))
+    result = {"command": command,
+              "returncode": -1 if observed.failure else observed.returncode,
+              "output": output, "output_truncated": truncated or observed.failure == "output_limit",
+              "seconds": round(observed.seconds, 3)}
+    if observed.failure == "launch":
+        result.update(output=observed.detail, launch_error=True)
+    elif observed.failure == "timeout":
+        result.update(output=output + f"\nTimed out after {timeout}s", timed_out=True)
+    elif observed.failure == "output_limit":
+        result.update(output=output + f"\nProcess exceeded {output_limit} bytes of stdout/stderr",
+                      output_limit_exceeded=True)
+    elif observed.failure:
+        result.update(output=output + f"\nExecution failure: {observed.failure}", execution_error=True)
+    return result

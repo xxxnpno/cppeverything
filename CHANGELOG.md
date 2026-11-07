@@ -2,8 +2,13 @@
 
 ## 0.3.0 — 2026-11-07
 
+- Extend the searchable/probed catalog to 22 recipes with C++26 function_ref,
+  checked span access and in-place stop state, each with exact lifetime caveats.
+
 - Add byte-preserving differential process checks with explicit golden expectations,
   bounded output, timeouts, exit-status semantics and selected-artifact provenance.
+- Use the same bounded executor for compiler/build processes; stop descendant
+  work on timeout instead of leaving it running, with regression controls.
 - Add correctness-gated paired process measurements with checked warm-ups/samples,
   AB/BA order, raw observations and descriptive dispersion. Suppress invalid ratios.
 - Supply a complete Python-to-C++ ledger port with 74 expected cases, sized
@@ -14,6 +19,8 @@
   guidance, with inspected project identities and decisions recorded separately.
 - Keep the workflow available after skill-only installation; add a shared-policy
   Claude port command without global hooks or extra host requirements.
+- Share one compiler integration pipeline between release/latest and source-built
+  trunk; validate trunk recipe changes automatically and save its exact revision.
 
 ## 0.2.0 — 2026-11-07
 

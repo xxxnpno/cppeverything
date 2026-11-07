@@ -1,5 +1,10 @@
 name: GCC trunk
 on:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/trunk.yml
+      - containers/Dockerfile.trunk
   workflow_dispatch:
     inputs:
       gcc_ref:
@@ -19,16 +24,16 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Build selected official GCC revision
         env:
-          GCC_REF: '${{ inputs.gcc_ref }}'
+          GCC_REF: ${{ inputs.gcc_ref || 'master' }}
         run: docker build -f containers/Dockerfile.trunk --build-arg "GCC_REF=$GCC_REF" --build-arg BUILD_JOBS=2 -t cppe-trunk .
       - name: Probe trunk and verify module project
         run: |
           mkdir -p reports
           docker run --rm -v "$PWD:/workspace" -w /workspace cppe-trunk bash -c '
             cp /opt/gcc-trunk/REVISION reports/gcc-trunk-revision.txt
-            python cppe.py doctor --require reflection --require contracts --output reports/trunk-capabilities.json &&
-            python cppe.py init build/trunk-sample --name trunk_sample --require reflection --require contracts &&
-            python cppe.py verify build/trunk-sample --build-type Release
+            python -m unittest discover -s tests -q &&
+            python tests/integration_compiler.py --project build/trunk-sample --reports reports/trunk --sanitize &&
+            python tests/integration_porting.py --sanitize --output reports/trunk-porting-controls.json
           '
       - name: Upload trunk evidence
         if: always()

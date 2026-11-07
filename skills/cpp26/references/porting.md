@@ -76,7 +76,9 @@ Sources: [Ada](https://github.com/ada-url/ada),
 ## Differential process checks
 
 The bundled CLI runs two trusted commands with argument arrays and binary pipes.
-No shell expansion or output normalization occurs. A manifest describes the
+No implicit shell expansion or output normalization occurs. Windows batch files
+require an explicitly named interpreter; the runner rejects automatic .bat/.cmd
+launches. A manifest describes the
 reference, candidate and cases. Paths are relative to the manifest directory;
 `{root}` and `{python}` expand in command argv/cwd/artifact paths only.
 `--candidate /path/to/program` overrides the candidate executable and preserves
@@ -108,6 +110,10 @@ exactly one of UTF-8 `stdin`, strict `stdin_base64` or binary `stdin_file`.
 Inputs/expectations are limited to 64 MiB each. Commands may declare `cwd`, an
 `env` string map and extra `artifacts` to hash. Both processes inherit the host
 environment with those overrides; use equivalent overrides for a fair comparison.
+Executable lookup uses the selected PATH, resolving relative entries against the
+command's cwd. Windows lookup also checks that cwd and uses the selected PATHEXT;
+environment names follow Windows case-insensitivity. Explicit executable paths
+make the choice simplest to reproduce.
 Unknown keys, duplicate JSON keys and duplicate case ids are rejected.
 
 `timeout_seconds` defaults to 10 per process; `output_limit_bytes` defaults to
