@@ -1,0 +1,9 @@
+{
+  "name": "cppeverything",
+  "version": "0.1.0",
+  "description": "Compiler-grounded C++26: newest verified GCC features, modules, probes and build evidence.",
+  "author": { "name": "xxxnpno" },
+  "repository": "https://github.com/xxxnpno/cppeverything",
+  "license": "MIT",
+  "keywords": ["cpp26", "gcc", "modules", "reflection", "agent-skills"]
+}

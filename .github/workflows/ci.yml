@@ -1,0 +1,66 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+  schedule:
+    - cron: '17 6 * * 1'
+
+permissions:
+  contents: read
+
+jobs:
+  python:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python: ['3.11', '3.14']
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '${{ matrix.python }}'
+      - run: python -m unittest discover -s tests -v
+      - run: python cppe.py lint . --strict
+
+  gcc:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ['gcc:16.2.0-trixie', 'gcc:latest']
+    container:
+      image: '${{ matrix.image }}'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install build tooling
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends python3 python3-venv ninja-build
+          python3 -m venv /opt/cppe-tools
+          /opt/cppe-tools/bin/pip install cmake==4.4.1
+          echo /opt/cppe-tools/bin >> "$GITHUB_PATH"
+      - name: Tooling tests
+        run: python -m unittest discover -s tests -v
+      - name: Compiler capability evidence
+        run: python cppe.py doctor --require reflection --require contracts --output reports/capabilities.json
+      - name: Generate and verify Debug
+        run: |
+          python cppe.py init build/sample --name ci_sample --require reflection --require contracts
+          python cppe.py verify build/sample
+      - name: Verify Release
+        run: python cppe.py verify build/sample --build-type Release
+      - name: Verify ASan and UBSan
+        run: python cppe.py verify build/sample --sanitize
+      - name: Upload evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: 'gcc-evidence-${{ strategy.job-index }}'
+          path: |
+            reports/
+            build/sample/build/**/capabilities.json
+            build/sample/build/**/cppe-profile.json
+            build/sample/build/**/Testing/Temporary/LastTest.log

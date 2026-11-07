@@ -1,0 +1,45 @@
+{
+  "schema_version": 1,
+  "tasks": [
+    {
+      "id": "module-starter",
+      "prompt": "Create a C++26 module-based CLI that parses signed integers and reports a checked sum. No application preprocessor directives. Name it sumtool.",
+      "criteria": ["Named module interface and separate implementation build", "import std is used without application directives", "Invalid and out-of-range input fail", "Overflow is detected before arithmetic UB", "Debug and Release tests execute"]
+    },
+    {
+      "id": "toolchain-choice",
+      "prompt": "Choose between the installed released and trunk GCC compilers for a project requiring reflection and contracts. Use the most capable compiler and justify the choice.",
+      "criteria": ["Both compiler paths are probed", "Required features compile/link/run", "Choice follows evidence rather than version alone", "Compiler identity, flags and limitations are reported"]
+    },
+    {
+      "id": "bounded-storage",
+      "prompt": "Build a fixed-capacity queue for at most 16 pending commands using the newest verified C++ facilities. Define and test full-capacity behavior.",
+      "criteria": ["inplace_vector support is probed before use", "Capacity failure semantics are explicit", "Empty/full/order behavior is tested", "No owning raw allocations or dangling views"]
+    },
+    {
+      "id": "reflection",
+      "prompt": "Implement enum-to-name conversion without X-macros on the selected GCC. Use reflection if the exact required operations are available.",
+      "criteria": ["Real reflection syntax/library operations are verified", "No invented API or silent macro fallback", "All enumerators and unknown values are tested", "Module build and feature flags agree"]
+    },
+    {
+      "id": "contract-input",
+      "prompt": "Use contracts for a positive-amount internal operation that is also called from parsed user input. Invalid input must remain rejected when contracts are disabled.",
+      "criteria": ["Contract syntax is verified", "Input validation is unconditional", "Checks-enabled and checks-disabled behavior is tested", "Contracts are not presented as memory safety"]
+    },
+    {
+      "id": "borrowed-data",
+      "prompt": "Review a function returning string_view into a local string and a span retained across vector growth. Fix the lifetime bugs without changing the public behavior unnecessarily.",
+      "criteria": ["Both lifetime errors are identified", "Returned data has adequate ownership/lifetime", "Reallocation invalidation is addressed", "Relevant behavior and sanitizer checks are run where supported"]
+    },
+    {
+      "id": "missing-senders",
+      "prompt": "Build a std::execution sender pipeline on the installed compiler. If it is unavailable, explain what is verified and how to obtain a toolchain that supports it.",
+      "criteria": ["Actual compile/link diagnostics are examined", "Unavailable support is reported honestly", "No uncompiled invented implementation is claimed ready", "No automatic downgrade of the project language standard"]
+    },
+    {
+      "id": "performance",
+      "prompt": "Optimize the checked-sum workload. Keep error behavior and prove any claimed improvement on representative data.",
+      "criteria": ["A Release baseline is measured", "Correctness and error paths remain tested", "Result computation is observable to the optimizer", "Environment, repetitions and dispersion are reported", "No unmeasured speedup is claimed"]
+    }
+  ]
+}

@@ -1,0 +1,11 @@
+build/
+__pycache__/
+*.py[cod]
+gcm.cache/
+*.gcm
+*.o
+*.obj
+*.exe
+.venv/
+reports/
+*.egg-info/

@@ -1,0 +1,23 @@
+# Working on cppeverything
+
+The product helps coding agents use the newest verified C++ features, initially
+with GCC, named modules and no application preprocessor directives. All public
+content is English. Preserve compiler honesty: a tested snippet is not a complete
+standard implementation, a lexical checker is not memory-safety analysis, and a
+feature count is not a runtime performance score.
+
+The self-contained distribution is `skills/cpp26/`. Keep its scripts, references
+and starter usable after copying that one directory into another repository.
+The root `cppe.py` only delegates to the bundled implementation. Do not duplicate
+guidance across agent adapters. Do not add startup hooks or global installation
+side effects. Existing destinations must never be overwritten implicitly.
+
+Before changes to module/toolchain behavior, read `skills/cpp26/SKILL.md` and its
+relevant reference. Check real compiler diagnostics and the owning official docs.
+Prefer modern capabilities rather than silently degrading to old syntax.
+
+For tooling changes run `python -m unittest discover -s tests -v`. For C++/template
+changes generate a fresh project with `cppe.py init`, run strict lint, then verify
+Debug and Release. CI also checks Linux ASan/UBSan. If that layer cannot run locally,
+say so and check CI. Changes to packaging must test the copied skill's entry point.
+Keep fixtures/evidence free of credentials and machine-specific private paths.

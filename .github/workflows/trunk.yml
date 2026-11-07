@@ -1,0 +1,42 @@
+name: GCC trunk
+on:
+  workflow_dispatch:
+    inputs:
+      gcc_ref:
+        description: 'Official gcc-mirror/gcc revision (master discovers current support; use a SHA to reproduce)'
+        required: true
+        default: master
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  trunk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Build selected official GCC revision
+        env:
+          GCC_REF: '${{ inputs.gcc_ref }}'
+        run: docker build -f containers/Dockerfile.trunk --build-arg "GCC_REF=$GCC_REF" --build-arg BUILD_JOBS=2 -t cppe-trunk .
+      - name: Probe trunk and verify module project
+        run: |
+          mkdir -p reports
+          docker run --rm -v "$PWD:/workspace" -w /workspace cppe-trunk bash -c '
+            cp /opt/gcc-trunk/REVISION reports/gcc-trunk-revision.txt
+            python cppe.py doctor --require reflection --require contracts --output reports/trunk-capabilities.json &&
+            python cppe.py init build/trunk-sample --name trunk_sample --require reflection --require contracts &&
+            python cppe.py verify build/trunk-sample --build-type Release
+          '
+      - name: Upload trunk evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: gcc-trunk-evidence
+          path: |
+            reports/
+            build/trunk-sample/build/**/capabilities.json
+            build/trunk-sample/build/**/cppe-profile.json
+            build/trunk-sample/build/**/Testing/Temporary/LastTest.log

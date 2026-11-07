@@ -1,0 +1,5 @@
+[scan]
+roots = ["skills/cpp26/assets/starter/src", "skills/cpp26/assets/starter/tests"]
+
+[policy]
+allow_preprocessor = []

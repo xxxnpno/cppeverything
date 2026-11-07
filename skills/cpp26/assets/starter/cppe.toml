@@ -1,0 +1,11 @@
+[toolchain]
+# Feature names from cppe doctor. Required capabilities fail closed.
+required_features = []
+
+[scan]
+roots = ["src", "tests"]
+
+[policy]
+# Keep empty for a project with no application preprocessor directives.
+# Explicit C/platform wrappers may be listed here after an architectural decision.
+allow_preprocessor = []

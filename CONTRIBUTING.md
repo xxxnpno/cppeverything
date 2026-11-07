@@ -1,0 +1,21 @@
+# Contributing
+
+Make agents better at using current C++ through executable evidence. A new feature
+recipe should cite its official language/library/compiler source, contain a small
+compile/link/run probe, and include tests for the actual behavior it teaches.
+Distinguish unsupported syntax, packaging defects and code bugs from diagnostics;
+do not categorize every error as compiler lag.
+
+Run `python -m unittest discover -s tests -v` and `python cppe.py lint . --strict`.
+For changes to starter/build logic, generate a project and run `verify` in Debug,
+Release and Linux sanitizers. CI stores compiler evidence. For packaging changes,
+test the installed copy from another directory. Preserve zero third-party Python
+runtime dependencies and the non-overwriting installation behavior.
+
+Keep feature guidance concise and routed from the skill. New compiler adapters
+must probe their own flags, standard library, module graph and linkage before
+claiming support. A feature-table entry alone is insufficient.
+
+Document the exact compiler, target, flags, commands and observed result in a PR.
+Do not publish a model improvement percentage without the controlled evaluation
+records described in `evals/README.md`. Keep all public content in English.

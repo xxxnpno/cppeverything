@@ -1,0 +1,88 @@
+---
+name: cpp26
+description: Design, generate, modernize and review C++26 code using the newest verified GCC capabilities, named modules and import std. Use for GCC module projects, feature/toolchain selection and removal of application macros or headers. Preserve an existing project's explicitly chosen compiler and compatibility requirements.
+license: MIT
+---
+
+# C++ with executable evidence
+
+Tools require Python 3.11+. The starter requires GCC 16.1+ with matching libstdc++
+modules, CMake 4.4.x and Ninja 1.11+.
+
+Use the newest implemented C++ facilities that improve the requested design.
+The compiler's actual capabilities are the authority for what can be shipped.
+Prefer a newer toolchain over an older coding pattern when the project permits it.
+The supplied profile targets C++26; it does not claim complete ISO conformance.
+
+## Select the toolchain
+
+Run this skill's bundled tool with its real filesystem path:
+
+```sh
+python <skill-directory>/scripts/cppe.py doctor --cxx /path/to/g++ --output build/capabilities.json
+```
+
+`doctor` compiles, links and runs named-module and library probes. To compare
+several installed GCC releases or trunk builds:
+
+```sh
+python <skill-directory>/scripts/cppe.py compare --cxx /path/to/released/g++ --cxx /path/to/trunk/g++ --require reflection --require contracts
+```
+
+Select a compiler that passes required features, then prefer greater measured
+feature coverage; use version as a tie-breaker. This ranks capability, not runtime
+speed, ABI stability or compiler correctness. Preserve compiler identity, target,
+flags and diagnostics. Confirm the newest available release/trunk against the
+official links in [toolchains](references/toolchains.md) when choosing a new one;
+an installed compiler need not be the latest available compiler.
+
+If a feature fails, read its diagnostic. A failed probe establishes unavailability
+in that configuration; it does not prove whether the cause is a missing feature,
+packaging defect or compiler bug. Do not invent syntax, mark all failures as
+"compiler lag", silently downgrade C++, or rewrite modules into headers.
+
+## Write the project
+
+- New application code uses named modules (`export module name;`, `module name;`)
+  and `import std;`, without `#include`, `#define`, `#ifdef` or `#pragma`.
+  Modules and `import std` originate in earlier standards; they remain the C++26
+  profile's foundation. The compiler/library can use preprocessing internally.
+- Prefer values, RAII, explicit ownership, concepts where constraints help,
+  `std::span`/`std::string_view` for borrowed inputs and `std::expected` for
+  recoverable failures. Prove that borrowed data outlives its uses. Views do not
+  acquire ownership, and ranges do not prevent dangling references.
+- Use C++26 facilities actively when their exact form passes the toolchain probe
+  and fits the task: bounded storage with `inplace_vector`, pack indexing,
+  reflection, contracts or newer implemented facilities. A successful small probe
+  is a starting point; test the actual use, including its module interactions.
+- Contracts express internal preconditions/invariants. Validate untrusted input
+  with runtime logic that still runs when contract checks are disabled.
+- Keep C/platform/legacy interoperation in an explicit wrapper boundary. If one
+  needs preprocessing, expose a module API and record the narrow path exception
+  in `cppe.toml`. Do not spread macros through application code.
+- Use CMake `FILE_SET CXX_MODULES`, Ninja and separate build directories for
+  compiler/flag profiles. Do not commit or distribute compiler-specific BMIs.
+
+Read [modules and builds](references/modules.md) for module/CMake changes,
+[modern C++ decisions](references/idioms.md) for API and language choices, and
+[performance](references/performance.md) when optimizing. Read only what the task
+needs. The starter under `assets/starter/` is executable reference code.
+
+## Generate or verify
+
+```sh
+python <skill-directory>/scripts/cppe.py init ./myapp --name myapp --require reflection
+python <skill-directory>/scripts/cppe.py verify ./myapp --cxx /path/to/g++
+python <skill-directory>/scripts/cppe.py verify ./myapp --cxx /path/to/g++ --build-type Release
+```
+
+`init` requires an empty destination and does not install the skill automatically.
+`verify` enforces required probes, strict lexical policy, CMake build and CTest.
+Run ASan/UBSan on a supported Linux GCC configuration with `--sanitize`. Do not
+claim sanitizer coverage from a normal build or performance from a Debug run.
+
+The linter only catches selected lexical patterns. It cannot establish lifetime
+safety, race freedom, correct synchronization, module visibility or performance.
+Review those properties and test behavior. Report the exact compiler, required
+feature results, build/test commands and any unverified layer. Never fabricate
+test results, speedups, model improvement rates or "best compiler" claims.

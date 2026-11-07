@@ -1,0 +1,27 @@
+FROM gcc:16.2.0-trixie
+ARG GCC_REF=master
+ARG BUILD_JOBS=2
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends git ca-certificates flex bison \
+       libgmp-dev libmpfr-dev libmpc-dev zlib1g-dev texinfo python3 python3-venv ninja-build \
+    && rm -rf /var/lib/apt/lists/*
+RUN mkdir /tmp/gcc-source /tmp/gcc-build \
+    && cd /tmp/gcc-source \
+    && git init \
+    && git remote add origin https://github.com/gcc-mirror/gcc.git \
+    && git fetch --depth 1 origin "$GCC_REF" \
+    && git checkout --detach FETCH_HEAD \
+    && mkdir -p /opt/gcc-trunk \
+    && git rev-parse HEAD > /opt/gcc-trunk/REVISION \
+    && cd /tmp/gcc-build \
+    && /tmp/gcc-source/configure --prefix=/opt/gcc-trunk --enable-languages=c,c++ \
+       --disable-multilib --disable-bootstrap --enable-checking=release \
+    && make -j "$BUILD_JOBS" \
+    && make install \
+    && rm -rf /tmp/gcc-source /tmp/gcc-build
+RUN python3 -m venv /opt/cppe-tools \
+    && /opt/cppe-tools/bin/pip install --no-cache-dir cmake==4.4.1
+ENV PATH="/opt/gcc-trunk/bin:/opt/cppe-tools/bin:${PATH}"
+ENV LD_LIBRARY_PATH="/opt/gcc-trunk/lib64:/opt/gcc-trunk/lib"
+WORKDIR /workspace
+CMD ["bash"]

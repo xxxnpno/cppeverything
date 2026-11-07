@@ -1,0 +1,12 @@
+{
+  "name": "cppeverything",
+  "description": "Agent tooling for the newest verified GCC C++ features and modules.",
+  "owner": { "name": "xxxnpno" },
+  "plugins": [
+    {
+      "name": "cppeverything",
+      "source": "./",
+      "description": "Use the newest verified GCC C++ features with modules and executable checks."
+    }
+  ]
+}
