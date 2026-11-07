@@ -22,16 +22,21 @@ build-recipe boundary, not a reason to avoid a newer compiler.
 
 ## Use the reports correctly
 
-`doctor` checks import std, a two-translation-unit named module, expected, print,
-inplace_vector, pack indexing, reflection, contracts, execution senders and trivial
-unions. Each feature means **this exact sample compiled, linked and executed**.
+Full `doctor` checks import std, a two-translation-unit named module and the
+19 recipes in the [feature catalog](features.json). Use `features "query" --source`
+to inspect their exact syntax, flags and primary references. Each successful
+feature result means **this exact sample compiled, linked and executed**.
 It does not mean the entire proposal or standard is implemented. Failed optional
 features are visible and do not fail the default profile. `--require <feature>`
-makes a missing feature fatal; repeat for several requirements.
+makes a missing feature fatal; repeat for several requirements. `--required-only`
+limits probing to the baseline and requested features; `verify` uses this scope.
 
-Reflection uses `-freflection`; contracts use `-fcontracts`. Probe flags get separate
-CMI caches. Project verification applies required feature flags consistently and
-saves `build/<configuration>/capabilities.json`. Installed libstdc++ may require
+Reflection uses `-freflection`; contracts use `-fcontracts`. Every probe includes
+the combined required-feature flags; distinct flag sets get separate CMI caches.
+Project verification applies those flags consistently and saves
+`build/<configuration>/capabilities.json`, `cppe-profile.json` and `verification.json`.
+Reports fingerprint selected compiler/library artifacts and recipe sources; they
+do not capture the entire environment. Installed libstdc++ may require
 `-lstdc++exp` for print or contracts; the tool checks whether that archive exists.
 Do not copy CMIs between compiler builds, flags, targets, standard libraries or
 sanitizer profiles.
@@ -51,3 +56,4 @@ of compiler bugs. Re-run relevant product tests before adopting a toolchain.
 To consider Clang or MSVC, consult their official implementation tables and test
 the actual library/module combination. This release's executable adapter supports
 GCC only; it does not pretend to compare other compilers using GCC-specific flags.
+
