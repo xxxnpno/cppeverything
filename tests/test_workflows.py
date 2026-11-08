@@ -123,3 +123,10 @@ class EvaluationTests(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual(json.loads(result.stdout)["features"][0]["id"], "optional_reference")
             self.assertTrue((entry.parents[1] / "assets/evaluations/bounded_queue/grader.cpp").is_file())
+            destination = Path(temporary) / "selection from installed skill"
+            result = subprocess.run([sys.executable, str(entry), "eval", "prepare", "ranked_selection", str(destination)], capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertTrue((destination / "src/selection.cppm").is_file())
+            self.assertIn("function_ref", (destination / "src/selection.cppm").read_text())
+            self.assertTrue((entry.parents[1] / "references/evaluation.md").is_file())
+            self.assertEqual(list(entry.parents[1].rglob("selection_solution.cpp")), [])

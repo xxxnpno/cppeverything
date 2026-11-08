@@ -48,7 +48,7 @@ jobs:
         run: python tests/integration_compiler.py --sanitize
       - name: Independent evaluator positive and negative controls
         if: matrix.image == 'gcc:16.2.0-trixie'
-        run: python tests/integration_evaluations.py --output reports/evaluation-controls.json
+        run: python tests/integration_evaluations.py --sanitize --output reports/evaluation-controls.json
       - name: Real port, differential checks and mutation controls
         run: python tests/integration_porting.py --sanitize --output reports/porting-controls.json
       - name: Native C ABI, Python consumer and compiled mutation controls

@@ -72,6 +72,7 @@ def main(argv: list[str] | None = None) -> int:
     task.add_argument("path")
     task.add_argument("--cxx", default="g++")
     task.add_argument("--build-type", choices=["Debug", "Release"], default="Release")
+    task.add_argument("--sanitize", action="store_true", help="Grade with the supported Linux GCC ASan/UBSan profile")
     task.add_argument("--timeout", type=int, default=300)
     task.add_argument("--json", action="store_true")
     task.add_argument("--output")
@@ -131,7 +132,7 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"Task: {Path(args.path).resolve() / 'TASK.md'}")
                 return 0
             report = evaluate(args.task, Path(args.path), args.cxx, build_type=args.build_type,
-                              timeout=args.timeout, log=None if args.json else print)
+                              timeout=args.timeout, sanitize=args.sanitize, log=None if args.json else print)
             emit(report, args.output, args.json)
             if not args.json:
                 print(f"Artifact evaluation: {report['status']}")

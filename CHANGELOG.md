@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.5.0 — 2026-11-08
+
+- Add a distinct public ranked-selection artifact task using C++26 function_ref,
+  optional const references and non-copyable records with deletion diagnostics.
+- Check exact callback evaluation, stable ties, source identity, immutable input
+  and exception propagation; add an independent 80-case Python max-index oracle.
+- Validate good Debug/Release/instrumented implementations and six compiled
+  semantic mutations, plus a sanitizer-diagnosed subtraction-overflow control.
+- Add supported sanitizer grading, exact source-byte hashes/copies and UTF-8
+  BOM/line-ending tolerance in interface comparison.
+- Separate invalid candidate source from unavailable grader infrastructure and
+  preserve feature recipe tests in specialized task builds.
+- Keep the selection solution outside the installed skill and label public
+  development results separately from held-out/model-quality measurements.
+
 ## 0.4.0 — 2026-11-08
 
 - Add an optional C++26 native-library port with a versioned five-function C ABI,

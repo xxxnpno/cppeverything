@@ -180,6 +180,14 @@ is `blocked` (exit 2), rather than a passing artifact. Functional/profile failur
 returns 1; success returns 0. Reports include source hashes and nested verification
 evidence. Temporary grader files are removed after the result.
 
+`ranked_selection` adds an 80-case Python oracle for a borrowed C++26 callback /
+optional-reference API. `eval grade --sanitize` selects the supported Linux GCC
+profile; unsupported Windows requests are blocked. Candidate source/interface
+errors remain failed, while detected toolchain/owned-configure infrastructure
+errors are blocked. Sources are copied and SHA-256 hashed as exact bytes; comments,
+whitespace and an initial UTF-8 BOM may vary in the fixed interface. See
+[artifact grading](../skills/cpp26/references/evaluation.md) for the precise scope.
+
 The grader executes compiled candidate code. It is an independent behavioral
 test harness, not a sandbox for untrusted code or a complete correctness proof.
 See `evals/README.md` for paired-run methodology and the grader's own controls.

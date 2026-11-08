@@ -21,6 +21,20 @@ operations against a separate queue model. Each uses a fresh grader-controlled
 CMake project and tests. A candidate cannot pass by changing its own test suite.
 The interface may be reformatted or commented, but its token contract stays fixed.
 
+`ranked_selection` adds a distinct C++26 contract using function_ref and optional
+const references to non-copyable records. It checks stable ties, signed int64
+scores, exact callback order/count, original-object identity, input preservation
+and exception propagation, then 80 independently computed Python max-index cases.
+Prepared workspaces contain a smoke test; grading supplies the fuller owned suite.
+The complete solution fixture is outside the installed skill. This remains public
+development material, not a secret held-out benchmark.
+
+`eval grade --sanitize` adds the supported Linux GCC ASan/UBSan profile. Reports
+preserve exact source-byte hashes (including BOM/line endings). Candidate source
+and interface failures are failed; detected compiler/profile or owned-configure
+infrastructure failures are blocked. See the self-contained
+[grader reference](../skills/cpp26/references/evaluation.md).
+
 The grader reports artifact behavior and selected policy. It does not infer that
 the skill was loaded or that an explanation is truthful; inspect the actual trace
 for those expectations. It does not run a model itself or spend model tokens.
@@ -29,9 +43,13 @@ skill-creator shape; prepare the initial workspace separately with the CLI.
 
 ## Test the grader before trusting its results
 
-`python tests/integration_evaluations.py` runs zero-model controls: both unfinished
-tasks must fail, both implemented solutions must pass even after sabotaging their
-candidate CMake, and a FIFO-to-LIFO mutation must fail. CI uploads these controls
+`python tests/integration_evaluations.py` runs zero-model controls: unfinished
+tasks must fail, implemented solutions must pass despite sabotaged candidate
+CMake/tests/config, and the FIFO-to-LIFO mutation must fail. The selection task
+also rejects six compiled mutations: late ties, ranges projection semantics,
+narrowed scores, payload-based ranking, early maximal return and swallowed
+exceptions. `--sanitize` adds a good instrumented solution and a subtraction-
+overflow control that must produce a signed-overflow diagnostic. CI uploads these controls
 with source hashes and build/test reports. They are grader regression results,
 not model benchmark scores.
 

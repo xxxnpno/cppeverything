@@ -1,10 +1,12 @@
 # Roadmap
 
-Version 0.4 combines the GCC feedback loop, source-backed recipes, independent
+Version 0.5 combines the GCC feedback loop, source-backed recipes, independent
 artifact graders and native plugins with behavioral port checks, paired process
 measurements and complete CLI/native-library case studies. C/Python/C++ consumers
 exercise ownership, numeric width, exception translation and leak checking.
 Recorded release/source-built-trunk results preserve exact compiler evidence.
+Public artifact tasks also exercise C++26 borrowing and callback semantics with
+independent oracles and compiled grader controls, including sanitizer diagnostics.
 Future work should be driven by failing real examples and measured agent behavior.
 
 - Extend exact feature recipes and product-scale examples as GCC evolves. Keep
@@ -21,8 +23,9 @@ Future work should be driven by failing real examples and measured agent behavio
   allocation, CPU and service-latency workloads with appropriate native harnesses.
 - Add shrinkable structured generators and stronger independent oracle coverage;
   keep seeded testing distinct from actual coverage-guided native fuzzing.
-- Expand independent task coverage beyond checked integers and bounded FIFO, with
-  separate hidden cases for release claims. Grader controls remain distinct from
+- Expand independent task coverage beyond checked integers, bounded FIFO and
+  borrowed ranked selection, with separate hidden cases for release claims.
+  Grader controls remain distinct from
   actual paired model evaluations and trigger/routing tests.
 - Keep packaging integrations tied to verified host behavior. A hosted MCP service
   is not required for the current local tools.

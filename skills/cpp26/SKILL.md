@@ -31,6 +31,7 @@ review, diagnose or optimize path. Load only the guides the task needs:
 | Port from Python/Rust/JavaScript or replace a program | [Porting and differential checks](references/porting.md) |
 | Native extension / C ABI / platform wrapper | [Boundaries and deployment](references/boundaries.md) |
 | Threads / callbacks / cancellation / shutdown | [Concurrency](references/concurrency.md) |
+| Grade a provided development-task artifact | [Independent artifact checks](references/evaluation.md) |
 
 ## Select the toolchain
 

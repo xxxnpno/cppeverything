@@ -1,5 +1,11 @@
 # Contributing
 
+For grader changes run `python tests/integration_evaluations.py` and use
+`--sanitize` on supported Linux. Every semantic mutant must build before being
+rejected; subtraction overflow must be diagnosed by the instrumented oracle.
+Keep candidate source failures separate from blocked infrastructure, preserve
+exact input hashes, and do not call public development cases a held-out benchmark.
+
 For native-library/binding changes run `python tests/integration_native.py`
 (`--sanitize` on supported Linux). Inspect actual exports, require every corpus id,
 keep experimental C++ flags away from C sources, and preserve the ABI-version and

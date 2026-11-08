@@ -88,6 +88,19 @@ fails deep in its body has not documented its interface.
 These are review decisions, not properties proved by the lexical linter. Check
 the owning code, compile actual instantiations and test the relevant behavior.
 
+## Callback and projection semantics
+
+Preserve observable call count/order when porting a callback-based API. A ranges
+algorithm's projection is not a promise of one evaluation per element; inspect
+its specified semantics. If a contract requires exactly one callback per record
+in order, compute each rank once and preserve it for comparison. Compare signed
+integer scores directly; subtraction can overflow. A returned optional reference
+must alias live caller storage and does not extend its lifetime.
+
+The public `ranked_selection` artifact task exercises these constraints with
+function_ref, optional references, copy-deletion diagnostics and a Python oracle.
+See [evaluation](evaluation.md). Source: [standard min/max algorithms](https://eel.is/c++draft/alg.min.max).
+
 Sources inspected on 2026-11-07:
 [Core Guidelines NL.7](https://isocpp.github.io/CppCoreGuidelines/CppCoreGuidelines#nl7-make-the-length-of-a-name-roughly-proportional-to-the-length-of-its-scope),
 [T.10/T.11](https://isocpp.github.io/CppCoreGuidelines/CppCoreGuidelines#t10-specify-concepts-for-all-template-arguments),

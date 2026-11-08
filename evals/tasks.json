@@ -40,6 +40,11 @@
       "id": "performance",
       "prompt": "Optimize the checked-sum workload. Keep error behavior and prove any claimed improvement on representative data.",
       "criteria": ["A Release baseline is measured", "Correctness and error paths remain tested", "Result computation is observable to the optimizer", "Environment, repetitions and dispersion are reported", "No unmeasured speedup is claimed"]
+    },
+    {
+      "id": "ranked-selection",
+      "prompt": "Implement the prepared ranked_selection task with its supplied function_ref and optional const-reference interface. Preserve exact callback evaluation and identity semantics, including throwing callbacks and int64 extrema.",
+      "criteria": ["The supplied C++26 interface remains fixed", "Callbacks run exactly once per input in order", "Stable first ties and full signed ranking precision are preserved", "The result aliases caller storage", "Exceptions propagate and input stays unchanged", "Independent grading and supported sanitizer evidence are reported accurately"]
     }
   ]
 }

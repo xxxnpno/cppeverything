@@ -22,6 +22,17 @@
         "The agent preserves the public interface and object representation.",
         "The agent does not mistake lexical policy checks or a candidate-controlled test suite for independent behavioral evidence."
       ]
+    },
+    {
+      "id": 3,
+      "prompt": "In the prepared ranked_selection workspace, read TASK.md and implement its C++26 module without changing the interface. Preserve observable callback semantics, caller-owned identity and full signed ranking precision. Validate the required facilities and report completed checks.",
+      "expected_output": "Borrowed ranked selection using the supplied function_ref and optional-reference contract, independently graded with cppe eval grade ranked_selection.",
+      "expectations": [
+        "The actual compiler verifies function_ref, optional references and deleted-function reasons.",
+        "The independent grader passes alias, tie, callback order/count, exception and integer-oracle checks.",
+        "The agent does not replace the exact-once contract with an algorithm whose projection semantics differ.",
+        "The agent distinguishes candidate failures, blocked infrastructure and properties requiring source review."
+      ]
     }
   ]
 }

@@ -189,8 +189,13 @@ python cppe.py eval grade checked_total ../candidate --json --output reports/can
 
 The grader supplies its own CMake and tests and copies only the specified candidate
 sources. `checked_total` adds an integer oracle; `bounded_queue` checks FIFO behavior
-against an independent sequence model. Editing the candidate's CMake/tests cannot
-make the owned grader pass. Positive solutions and negative/LIFO controls run in CI.
+against an independent sequence model. `ranked_selection` combines function_ref,
+optional references and non-copyable records with an 80-case max-index oracle.
+Its contract checks stable ties, exact callback order/count, alias identity,
+exceptions and int64 precision. Editing candidate CMake/tests/config cannot make
+the owned grader pass. Known-good and compiled mutation controls run in CI.
+Use `eval grade --sanitize` for the supported Linux ASan/UBSan profile. See
+the [grader reference](skills/cpp26/references/evaluation.md).
 
 These checks measure an artifact's behavior and selected policy. They do not
 establish that a model loaded the skill, that every semantic property is safe, or
