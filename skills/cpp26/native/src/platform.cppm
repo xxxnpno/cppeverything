@@ -17,6 +17,7 @@ struct Observation {
 [[nodiscard]] auto windows() noexcept -> bool;
 [[nodiscard]] auto configure_binary_io() noexcept -> bool;
 [[nodiscard]] auto executable_path() -> std::filesystem::path;
+[[nodiscard]] auto executable_file(const std::filesystem::path& path) -> bool;
 [[nodiscard]] auto native_arguments(int argc, char* argv[]) -> std::vector<std::string>;
 [[nodiscard]] auto environment() -> Environment;
 [[nodiscard]] auto environment_name_equal(std::string_view left, std::string_view right) -> bool;

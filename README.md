@@ -23,8 +23,8 @@ working module projects, source-backed feature recipes and executable checks
 against the selected compiler.
 
 > **Native rewrite in progress.** The new C++26 CLI currently implements feature
-> search, project generation, skill installation and lint. Compiler probing,
-> verification, porting and evaluation commands are being migrated. The Python
+> search, project generation, skill installation, lint, compiler probing,
+> comparison and verification. Porting and evaluation commands are being migrated. The Python
 > implementation remains the migration oracle until the full native port passes.
 > See the [self-hosting contract](docs/self-hosting.md).
 
@@ -98,7 +98,7 @@ conversions and `auto main() -> int`. Read the
 The new CLI uses the project's own C++26 guidance: named modules, `import std`,
 explicit ownership and tested boundaries. Building requires **GCC 16.1+** with
 matching libstdc++ modules, **CMake 4.4.x** and **Ninja 1.11+**. Prefer the newest
-verified compiler. The first build downloads checksum-pinned JSON/TOML libraries.
+verified compiler. The first build downloads checksum-pinned JSON/TOML/XML libraries.
 
 ```sh
 git clone https://github.com/xxxnpno/cppeverything.git
@@ -107,8 +107,11 @@ cmake -S . -B build/native -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build build/native --parallel 2
 
 ./build/native/bin/cppe features reflection --source
+./build/native/bin/cppe doctor --require function_ref --required-only
 ./build/native/bin/cppe init ../fastapp --name fastapp --require function_ref --agent codex
 ./build/native/bin/cppe lint ../fastapp --strict
+./build/native/bin/cppe verify ../fastapp
+./build/native/bin/cppe verify ../fastapp --build-type Release
 ```
 
 On Windows use `build/native/bin/cppe.exe`. Select another GCC with
@@ -116,12 +119,11 @@ On Windows use `build/native/bin/cppe.exe`. Select another GCC with
 also build directly from its `native/` directory. The native commands do not
 launch Python; independent tests and Python examples use Python explicitly.
 
-Until the migration is complete, the existing tools remain available:
+The verifier saves compiler/artifact fingerprints, capability evidence, build
+stages and CTest/JUnit results. Sanitizer verification uses Linux GCC:
 
 ```sh
-python cppe.py doctor --require function_ref --required-only
-python cppe.py verify ../fastapp
-python cppe.py verify ../fastapp --build-type Release
+./build/native/bin/cppe verify ../fastapp --sanitize
 ```
 
 See [tooling](docs/tooling.md),

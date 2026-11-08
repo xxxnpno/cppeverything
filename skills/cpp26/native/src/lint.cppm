@@ -51,8 +51,9 @@ auto sanitize_source(std::string_view source, bool keep_strings = false) -> Lexe
     return result;
 }
 
-auto glob_match(std::string_view text, std::string_view pattern) -> bool {
+auto glob_match(std::string_view raw_text, std::string_view raw_pattern) -> bool {
     // fnmatchcase semantics: '*' includes separators; backslash is literal.
+    const auto text = utf8_decode(raw_text), pattern = utf8_decode(raw_pattern);
     std::map<std::pair<std::size_t, std::size_t>, bool> memo;
     const auto match = [&](this auto&& self, std::size_t value, std::size_t token) -> bool {
         const auto key = std::pair{value, token};

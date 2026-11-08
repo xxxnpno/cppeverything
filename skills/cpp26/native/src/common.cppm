@@ -36,6 +36,7 @@ auto read_bytes(const fs::path& path) -> std::string {
 }
 auto read_text(const fs::path& path) -> std::string {
     const auto raw = read_bytes(path);
+    static_cast<void>(utf8_decode(raw));
     std::string text;
     for (std::size_t index{}; index < raw.size(); ++index) {
         if (raw[index] == '\r') { text += '\n'; if (index + 1 < raw.size() && raw[index + 1] == '\n') { ++index; } }

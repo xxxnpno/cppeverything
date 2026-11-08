@@ -59,6 +59,7 @@ auto fail_message(std::string_view action) -> std::string { return std::string(a
 }
 
 auto windows() noexcept -> bool { return true; }
+auto executable_file(const std::filesystem::path& path) -> bool { return std::filesystem::is_regular_file(path); }
 auto configure_binary_io() noexcept -> bool {
     return _setmode(_fileno(stdin), _O_BINARY) != -1 && _setmode(_fileno(stdout), _O_BINARY) != -1 && _setmode(_fileno(stderr), _O_BINARY) != -1;
 }

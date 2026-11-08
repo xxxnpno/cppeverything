@@ -3,6 +3,8 @@
 #include <cstring>
 #include <set>
 #include <regex>
+#include <pugixml.hpp>
+#include <charconv>
 
 using Json = nlohmann::ordered_json;
 using Event = bool (*)(void*, int, const char*, std::size_t, std::int64_t, std::uint64_t, double);
@@ -44,6 +46,30 @@ extern "C" auto cppe_data_parse(const char* text, std::size_t length, bool toml,
         return emit(Json::parse(input, duplicate_check), event, context);
     } catch (const std::exception& failure) {
         if (capacity) { const auto count = std::min(capacity - 1, std::strlen(failure.what())); std::memcpy(error, failure.what(), count); error[count] = '\0'; }
+        return false;
+    } catch (...) { if (capacity) { error[0] = '\0'; } return false; }
+}
+
+extern "C" auto cppe_junit_summary(const char* text, std::size_t length,
+    std::uint64_t* counts, char* error, std::size_t capacity) noexcept -> bool {
+    try {
+        pugi::xml_document document;
+        const auto result = document.load_buffer(text,length);
+        if (!result) { throw std::invalid_argument(std::string("Invalid JUnit XML: ") + result.description()); }
+        const auto root = document.document_element();
+        if (!root) { throw std::invalid_argument("JUnit XML has no document element"); }
+        constexpr std::array names{"tests","failures","errors","skipped"};
+        for (std::size_t index{}; index < names.size(); ++index) {
+            counts[index] = 0;
+            if (const auto attribute = root.attribute(names[index])) {
+                const std::string_view value(attribute.value());
+                const auto parsed = std::from_chars(value.data(),value.data() + value.size(),counts[index]);
+                if (parsed.ec != std::errc{} || parsed.ptr != value.data() + value.size()) { throw std::invalid_argument("Invalid JUnit count attribute"); }
+            }
+        }
+        return true;
+    } catch (const std::exception& failure) {
+        if (capacity) { const auto count = std::min(capacity - 1,std::strlen(failure.what())); std::memcpy(error,failure.what(),count); error[count] = '\0'; }
         return false;
     } catch (...) { if (capacity) { error[0] = '\0'; } return false; }
 }

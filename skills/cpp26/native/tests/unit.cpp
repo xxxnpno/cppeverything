@@ -1,5 +1,8 @@
 import std;
 import cppe.common;
+import cppe.lint;
+import cppe.process;
+import cppe.probes;
 
 namespace {
 auto require(bool condition, std::string_view message) -> void {
@@ -29,6 +32,20 @@ auto data_tests() -> void {
     require(toml.at("toolchain").at("required_features").size() == 2, "Full TOML array grammar");
     require(toml.at("toolchain").at("name").get<std::string>() == "two\nlines", "TOML multiline literal");
     rejects([]() -> void { static_cast<void>(cppe::parse_toml("a=1\na=2\n")); }, "Duplicate TOML key");
+    const auto junit = cppe::junit_summary("<?xml version='1.0'?><testsuite tests='7' failures='2'><testcase><system-out><![CDATA[a < b]]></system-out></testcase></testsuite>");
+    require(junit.at("tests").get<int>() == 7 && junit.at("failures").get<int>() == 2 && junit.at("errors").get<int>() == 0, "JUnit XML counts and absent attributes");
+    rejects([]() -> void { static_cast<void>(cppe::junit_summary("<testsuite><testcase></testsuite>")); }, "Malformed JUnit XML");
+    rejects([]() -> void { static_cast<void>(cppe::junit_summary("<testsuite tests='7oops'/>")); }, "Malformed JUnit count");
+    require(cppe::utf8_encode(cppe::utf8_decode("λ🦀")) == "λ🦀", "Unicode scalar codec round trip");
+    rejects([]() -> void { static_cast<void>(cppe::utf8_decode(std::string("\xc0\x80",2))); }, "Overlong UTF-8");
+    rejects([]() -> void { static_cast<void>(cppe::utf8_decode(std::string("\xed\xa0\x80",3))); }, "UTF-8 surrogate");
+    rejects([]() -> void { static_cast<void>(cppe::utf8_encode(std::u32string(1,0xd800))); }, "Invalid Unicode scalar encoding");
+    require(cppe::glob_match("src/λ.cpp","src/?.cpp") && cppe::glob_match("src/🦀.cpp","src/?.cpp"), "Glob question mark counts Unicode scalars");
+    require(cppe::glob_match("src/long/file.cpp","src/*.cpp") && !cppe::glob_match("src/a.cpp","src/[!a].cpp"), "Relative boundary glob semantics");
+    const auto [diagnostic,truncated] = cppe::diagnostics(std::string(20000,'x'),"cause: λ\n",100);
+    require(truncated && diagnostic.find("cause: λ") != diagnostic.npos, "Verbose stdout preserves the stderr cause");
+    const auto ranked = cppe::rank_compilers(Json::array({Json{{"version","17.0.0"},{"capability_count",22},{"ok",false}},Json{{"version","16.2.0"},{"capability_count",20},{"ok",true}},Json{{"version","17.0.0"},{"capability_count",19},{"ok",true}}}));
+    require(ranked[std::size_t{0}].at("version").get<std::string>() == "16.2.0", "Required profile and recipe coverage precede compiler version");
     require(cppe::sha256("") == "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855", "SHA256 empty vector");
     require(cppe::sha256("abc") == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", "SHA256 abc vector");
     require(cppe::sha256(std::string(1000000, 'a')) == "cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0", "SHA256 million-byte vector");

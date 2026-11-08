@@ -27,6 +27,10 @@ Expose filesystem/configuration, process execution, compiler probes, scaffolding
 policy checks, port contracts and task grading as focused modules. Select OS
 implementations in CMake instead of application preprocessor conditionals.
 
+The current native dependencies are nlohmann/json 3.12.0, toml++ 3.4.0 and pugixml
+1.16 (JUnit XML), each checksum-pinned. They remain inside the parser boundary.
+The ordinary C++26 modules expose owned values rather than foreign parser types.
+
 Compare deterministic results against the frozen implementation after normalizing
 only documented volatile evidence (timestamps, temporary directories and timings).
 Use independent fixtures for binary streams, exit codes, malformed input, Unicode,

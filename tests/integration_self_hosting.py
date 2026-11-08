@@ -22,6 +22,10 @@ def main():
     args = parser.parse_args()
     executable = Path(args.cli).resolve()
     observations = []
+    without_python = dict(os.environ, CPPE_PYTHON="definitely-missing-cppe-python", PATH="")
+    isolated_features = subprocess.run([str(executable),"features","reflection","--json"],env=without_python,capture_output=True,timeout=30)
+    assert isolated_features.returncode == 0 and json.loads(isolated_features.stdout)["features"][0]["id"] == "reflection"
+    observations.append({"kind":"native-feature-search-without-python-or-path","ok":True})
 
     def run(*arguments, expected=0):
         result = subprocess.run([str(executable), *map(str, arguments)], capture_output=True, timeout=30)

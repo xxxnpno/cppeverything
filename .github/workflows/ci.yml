@@ -10,6 +10,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   python:
     runs-on: ubuntu-latest
@@ -58,6 +62,12 @@ jobs:
         run: |
           python tests/integration_self_hosting.py --cli build/native/bin/cppe --output reports/self-hosting-foundation.json
           build/native/bin/cppe lint . --strict
+      - name: Generate and verify with the native toolkit
+        run: |
+          build/native/bin/cppe init build/native-generated --name native_sample --require function_ref --require optional_reference
+          sanitize_arg=''
+          if [ '${{ matrix.sanitize }}' = 'ON' ]; then sanitize_arg='--sanitize'; fi
+          build/native/bin/cppe verify build/native-generated --build-type '${{ matrix.build_type }}' $sanitize_arg --json --output reports/native-generated-verification.json
       - name: Upload native evidence
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -67,6 +77,10 @@ jobs:
             build/native/native-ctest.xml
             build/native/Testing/Temporary/LastTest.log
             reports/self-hosting-foundation.json
+            reports/native-generated-verification.json
+            build/native-generated/build/**/ctest.xml
+            build/native-generated/build/**/capabilities.json
+            build/native-generated/build/**/cppe-profile.json
 
   gcc:
     runs-on: ubuntu-latest

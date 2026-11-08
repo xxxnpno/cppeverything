@@ -37,3 +37,19 @@ Primary references: [GCC modules](https://gcc.gnu.org/onlinedocs/gcc/C_002b_002b
 [GCC dialect flags](https://gcc.gnu.org/onlinedocs/gcc/C_002b_002b-Dialect-Options.html),
 [libstdc++ linkage](https://gcc.gnu.org/onlinedocs/libstdc++/manual/using.html),
 [CMake module support](https://cmake.org/cmake/help/latest/manual/cmake-cxxmodules.7.html).
+
+## Link more than one real consumer
+
+Compiling a module wrapper alone does not establish that it links with other
+consumers. In this toolkit's native port, WinLibs GCC 16.1 MSVCRT and 16.2 UCRT
+Debug builds emitted duplicate definitions for inline-function local statics in
+standard-library templates, including format, variant access and regex helpers.
+Use a small multi-unit reproducer and preserve the complete link diagnostic.
+
+For the observed profiles, the native toolkit isolates header-based parsers and
+regex behind a separately compiled POD boundary, uses checked variant access and
+centralizes affected formatting instantiations in
+[one module](../native/src/format.cppm). Test such a correction on the actual
+compiler, then verify Debug, Release and relevant consumers. These are scoped
+interop decisions, not universal replacements for ordinary standard-library APIs.
+Keep modules enabled and preserve duplicate-definition diagnostics.

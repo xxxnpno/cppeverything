@@ -3,6 +3,8 @@ import cppe.common;
 import cppe.catalog;
 import cppe.scaffold;
 import cppe.lint;
+import cppe.probes;
+import cppe.verify;
 
 namespace {
 using cppe::Json;
@@ -49,6 +51,9 @@ auto help() -> void {
         "  init PATH --name NAME [--require FEATURE] [--agent codex|claude|portable]\n"
         "  install --project PATH [--agent codex|claude|portable]\n"
         "  lint [PATH] [--strict] [--json] [--output FILE]\n\n"
+        "  doctor [--cxx COMPILER] [--require FEATURE] [--required-only]\n"
+        "  compare --cxx COMPILER --cxx COMPILER [--require FEATURE]\n\n"
+        "  verify [PATH] [--cxx COMPILER] [--build-type Debug|Release] [--sanitize]\n\n"
         "The native migration is in progress. The remaining commands are being ported.\n";
 }
 auto context(const Arguments& arguments) -> cppe::Context {
@@ -81,11 +86,61 @@ auto emit(const Arguments& arguments, const Json& report) -> void {
     if (arguments.has("--output")) { cppe::write_json(cppe::path_from(arguments.get("--output")), report); }
     if (arguments.has("--json")) { std::cout << report.dump(2) << '\n'; }
 }
+auto positive_timeout(const Arguments& arguments, double fallback) -> double {
+    if (!arguments.has("--timeout")) { return fallback; }
+    const auto text = arguments.get("--timeout");
+    int value{}; const auto parsed = std::from_chars(text.data(),text.data() + text.size(),value);
+    if (parsed.ec != std::errc{} || parsed.ptr != text.data() + text.size() || value <= 0) { throw std::invalid_argument("--timeout must be a positive integer"); }
+    return value;
+}
+auto show_doctor(const Json& report) -> void {
+    std::cout << report.at("identity").get<std::string>() << '\n';
+    for (const auto& [name,feature] : report.at("features").items()) { std::cout << (feature.at("supported").get<bool>() ? "PASS " : "FAIL ") << name << '\n'; }
+    std::cout << "Verified capabilities: " << report.at("capability_count").get<std::size_t>() << "; requested profile: " << (report.at("ok").get<bool>() ? "PASS" : "FAIL") << '\n';
+}
 auto run(const Arguments& arguments) -> int {
     if (arguments.has("--version")) { std::cout << "0.6.0-dev\n"; return 0; }
     if (arguments.has("--help") || arguments.has("-h") || arguments.positional.empty()) { help(); return 0; }
     const auto current = context(arguments);
     const auto& command = arguments.positional.front();
+    if (command == "verify") {
+        arguments.validate({"--cxx","--build-type","--build-dir","--sanitize","--timeout","--json","--output"},1,2);
+        if (arguments.many("--cxx").size() > 1) { throw std::invalid_argument("verify accepts one --cxx"); }
+        const auto output = [](std::string_view line) -> void { std::cout << line << '\n'; };
+        const std::optional<cppe::Log> log = arguments.has("--json") ? std::optional<cppe::Log>{} : cppe::Log(output);
+        const std::optional<cppe::fs::path> build = arguments.has("--build-dir") ? std::optional{cppe::path_from(arguments.get("--build-dir"))} : std::nullopt;
+        const auto report = cppe::verify(current,cppe::path_from(arguments.positional.size() == 2 ? arguments.positional[1] : "."),arguments.get("--cxx","g++"),arguments.get("--build-type","Debug"),arguments.has("--sanitize"),build,positive_timeout(arguments,300),log);
+        emit(arguments,report);
+        if (!arguments.has("--json")) { std::cout << "Evidence: " << report.at("build_dir").get<std::string>() << "/verification.json\n"; }
+        return report.at("exit_code").get<int>();
+    }
+    if (command == "doctor" || command == "compare") {
+        arguments.validate({"--cxx","--require","--timeout","--required-only","--json","--output"},1,1);
+        const auto timeout = positive_timeout(arguments,180);
+        auto compilers = arguments.many("--cxx");
+        if (command == "doctor") {
+            if (compilers.size() > 1) { throw std::invalid_argument("doctor accepts one --cxx"); }
+            const auto report = cppe::doctor(current,compilers.empty() ? "g++" : compilers.front(),arguments.many("--require"),timeout,!arguments.has("--required-only"));
+            emit(arguments,report); if (!arguments.has("--json")) { show_doctor(report); }
+            return report.at("ok").get<bool>() ? 0 : 1;
+        }
+        if (compilers.size() < 2) { throw std::invalid_argument("compare requires at least two --cxx compiler paths"); }
+        Json reports = Json::array(), errors = Json::array();
+        for (const auto& compiler : compilers) {
+            try { reports.push_back(cppe::doctor(current,compiler,arguments.many("--require"),timeout,!arguments.has("--required-only"))); }
+            catch (const std::exception& error) { errors.push_back(Json{{"compiler",compiler},{"error",error.what()}}); }
+        }
+        auto ranked = cppe::rank_compilers(std::move(reports));
+        const Json recommended = !ranked.empty() && ranked[std::size_t{0}].at("ok").get<bool>() ? ranked[std::size_t{0}].at("compiler") : Json(nullptr);
+        const Json report{{"schema_version",1},{"recommended",recommended},{"ranking",ranked},{"errors",errors}};
+        emit(arguments,report);
+        if (!arguments.has("--json")) {
+            for (const auto& compiler : ranked.as_array()) { show_doctor(compiler); }
+            for (const auto& error : errors.as_array()) { std::cout << "UNAVAILABLE " << error.at("compiler").get<std::string>() << ": " << error.at("error").get<std::string>() << '\n'; }
+            std::cout << "Recommended for the requested profile: " << (recommended.is_null() ? "none" : recommended.get<std::string>()) << '\n';
+        }
+        return recommended.is_null() ? 1 : 0;
+    }
     if (command == "features") {
         arguments.validate({"--source","--json","--output"},1,2);
         const auto report = cppe::feature_search(current,arguments.positional.size() == 2 ? arguments.positional[1] : "",arguments.has("--source"));

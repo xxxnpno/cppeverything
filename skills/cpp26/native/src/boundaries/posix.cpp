@@ -18,7 +18,6 @@ class Descriptor {
     int value_ = -1;
 public:
     Descriptor() = default;
-    explicit Descriptor(int value) noexcept : value_(value) {}
     Descriptor(const Descriptor&) = delete("A file descriptor has one owner");
     auto operator=(const Descriptor&) -> Descriptor& = delete("A file descriptor has one owner");
     ~Descriptor() { reset(); }
@@ -46,6 +45,7 @@ public:
 };
 }
 auto windows() noexcept -> bool { return false; }
+auto executable_file(const std::filesystem::path& path) -> bool { return std::filesystem::is_regular_file(path) && access(path.c_str(),X_OK) == 0; }
 auto configure_binary_io() noexcept -> bool { return true; }
 auto executable_path() -> std::filesystem::path {
     std::string buffer(512, '\0');

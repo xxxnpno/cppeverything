@@ -6,9 +6,40 @@ export import cppe.format;
 extern "C" {
 using cppe_data_event = bool (*)(void*, int, const char*, std::size_t, std::int64_t, std::uint64_t, double);
 auto cppe_data_parse(const char*, std::size_t, bool, cppe_data_event, void*, char*, std::size_t) noexcept -> bool;
+auto cppe_junit_summary(const char*, std::size_t, std::uint64_t*, char*, std::size_t) noexcept -> bool;
 }
 
 export namespace cppe {
+auto utf8_decode(std::string_view text, bool replace_invalid = false) -> std::u32string {
+    std::u32string result;
+    for (std::size_t index{}; index < text.size();) {
+        const auto first = static_cast<unsigned char>(text[index]);
+        std::size_t count = first < 128 ? 1 : first >= 0xc2 && first <= 0xdf ? 2 : first >= 0xe0 && first <= 0xef ? 3 : first >= 0xf0 && first <= 0xf4 ? 4 : 0;
+        char32_t scalar = count ? first & (count == 1 ? 0x7fU : count == 2 ? 0x1fU : count == 3 ? 0xfU : 7U) : 0;
+        bool valid = count && index + count <= text.size();
+        for (std::size_t byte = 1; valid && byte < count; ++byte) {
+            const auto next = static_cast<unsigned char>(text[index + byte]);
+            if ((next & 0xc0U) != 0x80U) { valid = false; break; }
+            scalar = (scalar << 6) | (next & 0x3fU);
+        }
+        valid = valid && scalar <= 0x10ffffU && !(scalar >= 0xd800U && scalar <= 0xdfffU) && (count < 2 || scalar >= (count == 2 ? 0x80U : count == 3 ? 0x800U : 0x10000U));
+        if (!valid) { if (!replace_invalid) { throw std::invalid_argument("Expected valid UTF-8"); } result += U'\ufffd'; ++index; }
+        else { result += scalar; index += count; }
+    }
+    return result;
+}
+auto utf8_encode(std::u32string_view text) -> std::string {
+    std::string result;
+    for (const char32_t scalar : text) {
+        if (scalar > 0x10ffff || (scalar >= 0xd800 && scalar <= 0xdfff)) { throw std::invalid_argument("Invalid Unicode scalar"); }
+        if (scalar <= 0x7f) { result += static_cast<char>(scalar); }
+        else if (scalar <= 0x7ff) { result += static_cast<char>(0xc0U | (scalar >> 6)); result += static_cast<char>(0x80U | (scalar & 0x3fU)); }
+        else if (scalar <= 0xffff && !(scalar >= 0xd800 && scalar <= 0xdfff)) { result += static_cast<char>(0xe0U | (scalar >> 12)); result += static_cast<char>(0x80U | ((scalar >> 6) & 0x3fU)); result += static_cast<char>(0x80U | (scalar & 0x3fU)); }
+        else if (scalar <= 0x10ffff) { result += static_cast<char>(0xf0U | (scalar >> 18)); result += static_cast<char>(0x80U | ((scalar >> 12) & 0x3fU)); result += static_cast<char>(0x80U | ((scalar >> 6) & 0x3fU)); result += static_cast<char>(0x80U | (scalar & 0x3fU)); }
+        else { throw std::invalid_argument("Invalid Unicode scalar"); }
+    }
+    return result;
+}
 class Json {
 public:
     using Array = std::vector<Json>;
@@ -113,6 +144,7 @@ public:
     [[nodiscard]] auto dump(int indent = -1) const -> std::string {
         std::string result;
         const auto quote = [&](std::string_view text) -> void {
+            static_cast<void>(utf8_decode(text));
             result += '"';
             for (const char character : text) {
                 const auto byte = static_cast<unsigned char>(character);
@@ -205,4 +237,10 @@ auto parse_document(std::string_view text, bool toml) -> Json {
 }
 auto parse_json(std::string_view text) -> Json { return parse_document(text, false); }
 auto parse_toml(std::string_view text) -> Json { return parse_document(text, true); }
+auto junit_summary(std::string_view text) -> Json {
+    std::array<std::uint64_t,4> counts{};
+    std::array<char,2048> error{};
+    if (!cppe_junit_summary(text.data(),text.size(),counts.data(),error.data(),error.size())) { throw std::invalid_argument(error.data()); }
+    return {{"tests",counts[0]},{"failures",counts[1]},{"errors",counts[2]},{"skipped",counts[3]}};
+}
 }
