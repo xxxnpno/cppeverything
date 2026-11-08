@@ -1,0 +1,85 @@
+import std;
+import cppe.common;
+
+namespace {
+auto require(bool condition, std::string_view message) -> void {
+    if (!condition) { throw std::runtime_error(std::string(message)); }
+}
+auto rejects(std::function_ref<void()> action, std::string_view message) -> void {
+    bool rejected{};
+    try { action(); } catch (const std::exception&) { rejected = true; }
+    require(rejected, message);
+}
+auto data_tests() -> void {
+    using cppe::Json;
+    const auto document = cppe::parse_json(R"({"text":"\u03bb\ud83e\udd80","nested":[{},[],null,true,false,-9223372036854775808,18446744073709551615,0.125]})");
+    require(document.at("text").get<std::string>() == "λ🦀", "Unicode JSON decoding");
+    require(cppe::parse_json(document.dump(2)) == document, "JSON round trip");
+    require(cppe::parse_json("1") == Json(1), "Integer signedness does not change equality");
+    require(cppe::parse_json(R"({"b":2,"a":1})") == Json{{"a",1},{"b",2}}, "Object equality ignores field order");
+    require(document.at("nested")[5].get<std::int64_t>() == std::numeric_limits<std::int64_t>::min(), "int64 minimum");
+    require(document.at("nested")[6].get<std::uint64_t>() == std::numeric_limits<std::uint64_t>::max(), "uint64 maximum");
+    rejects([&]() -> void { static_cast<void>(document.at("nested")[6].get<std::int64_t>()); }, "Narrow integer conversion");
+    rejects([]() -> void { static_cast<void>(cppe::parse_json(R"({"a":0,"a":1})")); }, "Duplicate JSON field");
+    rejects([]() -> void { static_cast<void>(cppe::parse_json(R"({"a":{"x":0,"x":1}})")); }, "Nested duplicate JSON field");
+    rejects([]() -> void { static_cast<void>(cppe::parse_json("[1,]")); }, "Malformed JSON");
+    rejects([]() -> void { static_cast<void>(cppe::parse_json("\"\\ud800\"")); }, "Unpaired Unicode surrogate");
+    rejects([]() -> void { static_cast<void>(cppe::parse_json("1e9999")); }, "Non-finite JSON number");
+    const auto toml = cppe::parse_toml("[toolchain]\nrequired_features = [\n 'function_ref', # comment\n \"optional_reference\",\n]\nname = '''two\nlines'''\n");
+    require(toml.at("toolchain").at("required_features").size() == 2, "Full TOML array grammar");
+    require(toml.at("toolchain").at("name").get<std::string>() == "two\nlines", "TOML multiline literal");
+    rejects([]() -> void { static_cast<void>(cppe::parse_toml("a=1\na=2\n")); }, "Duplicate TOML key");
+    require(cppe::sha256("") == "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855", "SHA256 empty vector");
+    require(cppe::sha256("abc") == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", "SHA256 abc vector");
+    require(cppe::sha256(std::string(1000000, 'a')) == "cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0", "SHA256 million-byte vector");
+    std::string bytes;
+    for (unsigned index{}; index < 256; ++index) { bytes += static_cast<char>(index); }
+    require(cppe::base64_decode(cppe::base64_encode(bytes)) == bytes, "All byte values survive base64");
+    for (const auto invalid : {"====", "Zg===", "Zm8==", "Zm9v=", "A===", "AA=", "AAAA====", "Z g=="}) {
+        rejects([&]() -> void { static_cast<void>(cppe::base64_decode(invalid)); }, "Strict base64 grammar");
+    }
+    cppe::TemporaryDirectory temporary("cppe-unit-");
+    const auto path = temporary.path() / cppe::path_from("Unicode λ 🦀.bin");
+    cppe::write_bytes(path, bytes);
+    require(cppe::read_bytes(path) == bytes, "Binary file I/O at a Unicode path");
+    require(cppe::file_hash(path) == cppe::sha256(bytes), "Streaming file hash");
+}
+auto process_tests(const std::string& python, const std::string& fixture) -> void {
+    using cppe::observe;
+    const auto cwd = std::filesystem::current_path();
+    const cppe::Strings special{"", "plain", "a b; $HOME `literal`", "quote\"inside", "trailing\\", "a b\\", "λ🦀"};
+    cppe::Strings arguments{python, fixture, "args"}; arguments.insert(arguments.end(), special.begin(), special.end());
+    const auto quoted = observe(arguments, cwd);
+    require(!quoted.failure && quoted.returncode == 0, "Argument process launches");
+    require(cppe::parse_json(quoted.out) == cppe::Json(special), "Shell characters, empty strings, Unicode and Windows quoting");
+    std::string bytes;
+    for (std::size_t index{}; index < 1024 * 1024; ++index) { bytes += static_cast<char>(index % 256); }
+    auto variables = cppe::environment();
+    variables["CPPE_PROCESS_TEST"] = "unicode λ and literal $HOME";
+    const auto binary = observe({python, fixture, "binary"}, cwd, bytes, 10, 2 * 1024 * 1024, variables);
+    require(!binary.failure && binary.returncode == 37, "Exact child exit status");
+    require(binary.out == bytes && binary.err == std::string("\0\xff\r\n", 4), "Binary streams remain distinct and unchanged");
+    const auto env = observe({python, fixture, "env"}, cwd, {}, 10, 1024, variables);
+    require(env.out == "unicode λ and literal $HOME", "Explicit environment");
+    const auto timeout = observe({python, fixture, "sleep"}, cwd, {}, 0.15);
+    require(timeout.failure == "timeout" && timeout.seconds < 3, "Timed-out child is bounded");
+    const auto descendants = observe({python, fixture, "descendant"}, cwd, {}, 0.2);
+    require(descendants.failure == "timeout" && descendants.seconds < 3, "Inherited pipes and process descendants are bounded");
+    const auto flood = observe({python, fixture, "flood"}, cwd, {}, 10, 8192);
+    require(flood.failure == "output_limit" && flood.out.size() + flood.err.size() <= 8192 && flood.seconds < 3, "Combined output is bounded");
+    const auto missing = observe({"definitely-missing-cppe-program-261108"}, cwd);
+    require(missing.failure == "launch" && !missing.returncode, "Launch failure is distinct from a nonzero exit");
+    const auto closed = observe({python, fixture, "close"}, cwd, bytes);
+    require(!closed.failure && closed.returncode == 0, "Early stdin close does not terminate the runner");
+}
+}
+
+auto main(int argc, char* argv[]) -> int {
+    if (!cppe::configure_binary_io()) { return 2; }
+    try {
+        const auto arguments = cppe::native_arguments(argc, argv);
+        data_tests();
+        if (arguments.size() == 3) { process_tests(arguments[1], arguments[2]); }
+        std::cout << "Native data/hash/filesystem/process checks passed\n";
+    } catch (const std::exception& error) { std::cerr << error.what() << '\n'; return 1; }
+}

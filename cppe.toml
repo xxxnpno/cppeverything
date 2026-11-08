@@ -1,5 +1,5 @@
 [scan]
-roots = ["skills/cpp26/assets/starter/src", "skills/cpp26/assets/starter/tests", "skills/cpp26/assets/probes", "skills/cpp26/assets/evaluations", "skills/cpp26/assets/ports", "tests/fixtures"]
+roots = ["skills/cpp26/assets/starter/src", "skills/cpp26/assets/starter/tests", "skills/cpp26/assets/probes", "skills/cpp26/assets/evaluations", "skills/cpp26/assets/ports", "tests/fixtures", "skills/cpp26/native/src", "skills/cpp26/native/tests"]
 
 [policy]
-allow_preprocessor = ["skills/cpp26/assets/ports/ledger/src/platform_windows.cpp", "skills/cpp26/assets/ports/native_ledger/include/cppe_ledger.h", "skills/cpp26/assets/ports/native_ledger/src/ledger_abi.cpp", "skills/cpp26/assets/ports/native_ledger/src/cpp_consumer.cpp", "skills/cpp26/assets/ports/native_ledger/tests/abi_guard_test.cpp"]
+allow_preprocessor = ["skills/cpp26/assets/ports/ledger/src/platform_windows.cpp", "skills/cpp26/assets/ports/native_ledger/include/cppe_ledger.h", "skills/cpp26/assets/ports/native_ledger/src/ledger_abi.cpp", "skills/cpp26/assets/ports/native_ledger/src/cpp_consumer.cpp", "skills/cpp26/assets/ports/native_ledger/tests/abi_guard_test.cpp", "skills/cpp26/native/src/boundaries/parsers.cpp", "skills/cpp26/native/src/boundaries/windows.cpp", "skills/cpp26/native/src/boundaries/posix.cpp"]

@@ -24,6 +24,50 @@ jobs:
       - run: python -m unittest discover -s tests -v
       - run: python cppe.py lint . --strict
 
+  native:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    container:
+      image: gcc:16.2.0-trixie
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - build_type: Debug
+            sanitize: 'OFF'
+          - build_type: Release
+            sanitize: 'OFF'
+          - build_type: Debug
+            sanitize: 'ON'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install build tooling
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends python3 python3-venv ninja-build
+          python3 -m venv /opt/cppe-tools
+          /opt/cppe-tools/bin/pip install cmake==4.4.4
+          echo /opt/cppe-tools/bin >> "$GITHUB_PATH"
+      - name: Build the native toolkit
+        run: |
+          cmake -S . -B build/native -G Ninja -DCMAKE_BUILD_TYPE=${{ matrix.build_type }} -DCPPE_SANITIZE=${{ matrix.sanitize }}
+          cmake --build build/native --parallel 2
+      - name: Native data, filesystem and process controls
+        run: ctest --test-dir build/native --output-on-failure --output-junit native-ctest.xml
+      - name: Native command migration checks
+        run: |
+          python tests/integration_self_hosting.py --cli build/native/bin/cppe --output reports/self-hosting-foundation.json
+          build/native/bin/cppe lint . --strict
+      - name: Upload native evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: native-${{ matrix.build_type }}-${{ matrix.sanitize }}
+          path: |
+            build/native/native-ctest.xml
+            build/native/Testing/Temporary/LastTest.log
+            reports/self-hosting-foundation.json
+
   gcc:
     runs-on: ubuntu-latest
     timeout-minutes: 20
