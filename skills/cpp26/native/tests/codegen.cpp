@@ -179,6 +179,14 @@ auto timings() -> void {
     require(row.at("median_paired_ratio").get<double>() == 2 &&
                 row.at("candidate_faster_pairs").get<int>() == 2,
             "Ratio of each paired observation before median");
+    require(!row.at("order_reversal").get<bool>(), "Both orders favor the candidate");
+    const auto reversed =
+        bench::measurements(cppe::replace_all(text, "1 BA 18 6", "1 BA 18 36"), plan, 3, 1, "binding 99 100");
+    require(reversed[std::size_t{}].at("order_reversal").get<bool>(),
+            "Report when switching execution order reverses the result");
+    const auto tied =
+        bench::measurements(cppe::replace_all(text, "1 BA 18 6", "1 BA 18 18"), plan, 3, 1, "binding 99 100");
+    require(!tied[std::size_t{}].at("order_reversal").get<bool>(), "A tie is not a reversal");
     for (const auto& bad : cppe::Strings{
              text + "trailing\n", text.substr(0, text.size() - 5),
              cppe::replace_all(text, "99 100", "100 99"), cppe::replace_all(text, "checked 5", "checked 4"),

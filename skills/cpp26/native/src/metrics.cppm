@@ -32,7 +32,9 @@ auto paired_summary(Json& row, const Samples& baseline, const Samples& candidate
         wins += candidate[index] < baseline[index];
     }
     row["median_paired_ratio"] = median(ratios);
-    row["median_ratio_by_order"] = Json{{"AB", median(ab)}, {"BA", median(ba)}};
+    const auto first = median(ab), second = median(ba);
+    row["median_ratio_by_order"] = Json{{"AB", first}, {"BA", second}};
+    row["order_reversal"] = std::min(first, second) < 1.0 && std::max(first, second) > 1.0;
     row["candidate_faster_pairs"] = wins;
 }
 

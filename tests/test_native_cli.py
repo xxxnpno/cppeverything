@@ -95,14 +95,20 @@ class NativeCLI(unittest.TestCase):
         self.data["cases"][0]["id"] = "<script>input</script>"
         self.manifest.write_text(json.dumps(self.data), encoding="utf-8")
         page, data = self.root / "report.html", self.root / "evidence.json"
-        args = ["port", "bench", self.manifest, "--runs", 3, "--html", page, "--output", data]
+        args = ["port", "bench", self.manifest, "--runs", 3, "--warmup", 1, "--html", page, "--output", data]
         self.raw(*args, status=0)
         markup = page.read_text(encoding="utf-8")
         self.assertIn("run &lt;img src=x&gt;", markup)
         self.assertNotIn("<script>", markup)
         self.assertNotIn(str(self.root), markup)
         self.assertIn("Paired samples", markup)
-        self.assertTrue(json.loads(data.read_bytes())["ok"])
+        self.assertIn("1 behavior check · 3 pairs per workload · 1 warmup pair<", markup)
+        report = json.loads(data.read_bytes())
+        self.assertTrue(report["ok"])
+        row = report["benchmarks"][0]
+        by_order = list(row["median_ratio_by_order"].values())
+        self.assertEqual(row["order_reversal"], min(by_order) < 1 < max(by_order))
+        self.assertEqual("AB and BA favor different implementations" in markup, row["order_reversal"])
         self.raw(*args, status=2)
         self.assertEqual(page.read_text(encoding="utf-8"), markup)
         other = self.root / "same"
@@ -120,6 +126,7 @@ class NativeCLI(unittest.TestCase):
         row = self.port(status=1, bench=True)["benchmarks"][0]
         self.assertEqual(row["status"], "unstable-or-failed")
         self.assertNotIn("paired_ratios", row)
+        self.assertNotIn("order_reversal", row)
         self.assertNotIn("reference_over_candidate_median_ratio", row)
 
     def test_modified_input_fixture_blocks_comparison(self):

@@ -115,6 +115,9 @@ auto show_benchmark(const Json& report) -> void {
                   << test.at("candidate").at("median_ns_per_call").get<double>() << " ns/call, paired "
                   << test.at("median_paired_ratio").get<double>() << "x, faster in "
                   << test.at("candidate_faster_pairs").dump() << '/' << report.at("runs").dump() << '\n';
+        if (test.at("order_reversal").get<bool>()) {
+            std::cout << "  AB and BA favor different implementations. Repeat before choosing.\n";
+        }
     }
     std::cout << report.at("scope").get<std::string>() << '\n';
 }

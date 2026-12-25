@@ -243,6 +243,7 @@ export auto run_port(const Context& context, const fs::path& input, bool benchma
             row.erase("paired_ratios");
             row.erase("median_paired_ratio");
             row.erase("median_ratio_by_order");
+            row.erase("order_reversal");
             row.erase("candidate_faster_pairs");
         }
     }

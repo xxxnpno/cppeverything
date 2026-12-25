@@ -242,6 +242,9 @@ auto run(const Arguments& arguments) -> int {
                 if (const auto ratio = test.find("median_paired_ratio")) {
                     std::cout << test.at("id").get<std::string>() << " paired reference/candidate median "
                               << ratio->get<double>() << '\n';
+                    if (test.at("order_reversal").get<bool>()) {
+                        std::cout << "  AB and BA favor different implementations. Repeat before choosing.\n";
+                    }
                 }
             }
             std::cout << "Port evidence: " << report.at("status").get<std::string>() << '\n';

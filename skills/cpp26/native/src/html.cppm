@@ -234,8 +234,12 @@ auto timings(const Json& report) -> std::string {
                 numeric(schedule, "runs") +
                 "</strong> pairs</p><p class=note>Median absolute deviation · A " +
                 number(a.at(mad_key).get<double>() * scale) + unit + " · B " +
-                number(b.at(mad_key).get<double>() * scale) + unit + "</p>" + sample_table(row, process) +
-                "</div>";
+                number(b.at(mad_key).get<double>() * scale) + unit + "</p>";
+        if (row.at("order_reversal").get<bool>()) {
+            html +=
+                "<p><strong>AB and BA favor different implementations.</strong> Repeat before choosing.</p>";
+        }
+        html += sample_table(row, process) + "</div>";
     }
     return html + "</div><p class=note>" + field(report, "scope") + "</p></section>";
 }
@@ -266,12 +270,16 @@ auto port_results(const Json& report) -> std::string {
            field(report, "manifest_sha256") + "</code></p></section>";
 }
 
+auto schedule_text(const Json& schedule) -> std::string {
+    return numeric(schedule, "runs") + " pairs per workload · " + numeric(schedule, "warmup") +
+           (schedule.at("warmup").get<int>() == 1 ? " warmup pair" : " warmup pairs");
+}
+
 auto timing_context(const Json& report) -> std::string {
     const auto& compiler = report.at("verification").at("capabilities");
     return field(report, "system") + " · " + field(report, "machine") + " · GCC " +
            field(compiler, "version") + " · Release · " + numeric(report, "cases") + " cases checked · " +
-           numeric(report, "runs") + " pairs per workload · " + numeric(report, "warmup") +
-           (report.at("warmup").get<int>() == 1 ? " warmup pair" : " warmup pairs");
+           schedule_text(report);
 }
 
 auto summary(const Json& report, const std::string& id) -> std::string {
@@ -369,10 +377,10 @@ export auto render(const Context& context, const Json& report) -> std::string {
         title = field(report, "name");
         const auto& system = report.at("environment");
         subtitle = field(system, "platform") + " · " + field(system, "machine") + " · " +
-                   std::to_string(report.at("cases").size()) + " behavior checks";
+                   std::to_string(report.at("cases").size()) +
+                   (report.at("cases").size() == 1 ? " behavior check" : " behavior checks");
         if (const auto schedule = report.find("schedule")) {
-            subtitle += " · " + numeric(*schedule, "runs") + " pairs per workload · " +
-                        numeric(*schedule, "warmup") + " warmup pairs";
+            subtitle += " · " + schedule_text(*schedule);
         }
         contents = port_results(report);
     } else if (kind == "assembly-sweep") {
