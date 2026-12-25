@@ -1,5 +1,6 @@
 module cppe_demo.total;
 import std;
+import std.compat;
 
 namespace cppe_demo {
 auto parse_number(std::string_view text) -> std::expected<std::int64_t, total_error> {
@@ -19,15 +20,11 @@ auto parse_number(std::string_view text) -> std::expected<std::int64_t, total_er
 
 auto checked_total(std::span<const std::int64_t> values) -> std::expected<std::int64_t, total_error> {
     std::int64_t result{};
-    constexpr auto maximum = std::numeric_limits<std::int64_t>::max();
-    constexpr auto minimum = std::numeric_limits<std::int64_t>::min();
     for (const auto value : values) {
-        // Test before adding: signed overflow would already be undefined behavior.
-        if ((value > 0 && result > maximum - value) ||
-            (value < 0 && result < minimum - value)) {
+        // Check each prefix. A later cancellation must never hide an overflow.
+        if (::ckd_add(&result, result, value)) {
             return std::unexpected(total_error::overflow);
         }
-        result += value;
     }
     return result;
 }

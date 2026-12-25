@@ -65,6 +65,13 @@ when ownership really is shared; do not use it to avoid deciding lifetimes.
 `std::move` is a cast, not an ownership system. Avoid moving return locals when
 copy elision should apply.
 
-The starter illustrates full-consumption `from_chars`, overflow checking before
-signed addition, expected errors, borrowed input and module separation. It is a
-small base, not a requirement to force every product into the same architecture.
+The starter combines full-consumption `from_chars`, checked addition,
+expected errors and borrowed input. In C++26, `import std.compat;` makes
+the global `::ckd_add(&sum, sum, value)` available. A true return means the
+result did not fit the destination. Discard that output or use a temporary
+if the old value must survive. Checking each prefix preserves the failure
+even when the final mathematical sum would fit. A reordered reduction can
+change that behavior. Try `features checked_add --source` and
+`doctor --require checked_add --required-only` on the selected compiler.
+See [library modules](https://eel.is/c++draft/std.modules) and the
+[checked arithmetic declarations](https://eel.is/c++draft/stdckdint.h.syn).

@@ -1,5 +1,6 @@
 module cppe_ledger.ledger;
 import std;
+import std.compat;
 
 namespace cppe_ledger {
 namespace {
@@ -50,16 +51,15 @@ auto summarize(std::string_view input) -> std::expected<std::vector<account_bala
         const auto delta = amount(line.substr(separator + 1));
         if (!delta) { return std::unexpected(delta.error()); }
         const auto existing = balances.find(account);
-        if (existing == balances.end() && balances.size() == maximum_accounts) {
-            return std::unexpected(ledger_error::too_many_accounts);
-        }
-        const auto previous = existing == balances.end() ? std::int64_t{} : existing->second;
-        constexpr auto maximum = std::numeric_limits<std::int64_t>::max();
-        constexpr auto minimum = std::numeric_limits<std::int64_t>::min();
-        if ((*delta > 0 && previous > maximum - *delta) || (*delta < 0 && previous < minimum - *delta)) {
+        if (existing == balances.end()) {
+            if (balances.size() == maximum_accounts) {
+                return std::unexpected(ledger_error::too_many_accounts);
+            }
+            balances.emplace(account, *delta);
+        } else if (::ckd_add(&existing->second, existing->second, *delta)) {
+            // The local table is discarded on failure. Never expose a wrapped balance.
             return std::unexpected(ledger_error::overflow);
         }
-        balances.insert_or_assign(account, previous + *delta);
     }
     std::vector<account_balance> result;
     result.reserve(balances.size());

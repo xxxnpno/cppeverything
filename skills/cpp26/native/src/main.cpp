@@ -159,7 +159,9 @@ auto run(const Arguments& arguments) -> int {
         if (!arguments.has("--name")) { throw std::invalid_argument("init requires --name NAME"); }
         const auto root = cppe::path_from(arguments.positional[1]);
         if (arguments.has("--agent") && arguments.get("--agent") != "codex" && arguments.get("--agent") != "claude" && arguments.get("--agent") != "portable") { throw std::invalid_argument("Agent must be codex, claude or portable"); }
-        cppe::init_project(current,root,arguments.get("--name"),arguments.many("--require"));
+        auto required = arguments.many("--require");
+        required.insert(required.begin(), "checked_add");
+        cppe::init_project(current,root,arguments.get("--name"),cppe::unique(std::move(required)));
         if (arguments.has("--agent")) { cppe::install_skill(current,root,arguments.get("--agent")); }
         std::cout << "Created " << cppe::path_text(cppe::resolved(root)) << ". Run cppe verify <project> --cxx /path/to/g++.\n";
         return 0;

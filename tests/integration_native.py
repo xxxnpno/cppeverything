@@ -84,8 +84,8 @@ def exercise(project, compiler, sanitize):
     # A mixed C/C++ build must apply experimental C++ flags only to C++ sources.
     policy = project / "cppe.toml"
     original_policy = policy.read_text(encoding="utf-8")
-    policy.write_text(original_policy.replace('required_features = ["function_ref"]',
-        'required_features = ["function_ref", "reflection", "contracts"]'), encoding="utf-8")
+    policy.write_text(original_policy.replace('required_features = ["checked_add", "function_ref"]',
+        'required_features = ["checked_add", "function_ref", "reflection", "contracts"]'), encoding="utf-8")
     try:
         flagged_build = project / "build/release-cxx-features"
         flagged = verify(project, compiler, "Release", build_dir=flagged_build)

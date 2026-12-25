@@ -1,7 +1,10 @@
 # cppe_demo
 
 C++26 named modules with no preprocessor directives in application sources.
-The sample parses signed integers and computes a checked sum.
+The sample parses signed integers. It uses C++26 `::ckd_add` from
+`import std.compat` to reject the first overflowing prefix, even if a later
+value would bring the total back into range. Verify the `checked_add` recipe
+on the target compiler before relying on this facility.
 
 Requires GCC 16.1+ with matching libstdc++ modules, CMake 4.4.x and Ninja 1.11+.
 Prefer the newest released GCC or a tested trunk build with the features you need.

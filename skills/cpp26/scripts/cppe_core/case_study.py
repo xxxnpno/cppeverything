@@ -11,7 +11,7 @@ from .scaffold import SKILL_ROOT, init_project, install_skill
 
 def ledger_example(destination: Path, agent: str | None = None, *, library: bool = False) -> dict:
     destination = destination.resolve()
-    init_project(destination, "cppe_ledger", ["function_ref"] if library else [])
+    init_project(destination, "cppe_ledger", ["checked_add", "function_ref"] if library else ["checked_add"])
     for relative in ("src/total.cpp", "src/total.cppm", "tests/total_test.cpp"):
         (destination / relative).unlink()
     source = SKILL_ROOT / "assets/ports/ledger"

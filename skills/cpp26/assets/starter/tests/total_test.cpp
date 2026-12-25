@@ -19,6 +19,15 @@ auto main() -> int {
     }
     const std::array<std::int64_t, 2> extremes{minimum, maximum};
     if (checked_total(extremes).value_or(0) != -1) { return 4; }
+    // Both mathematical totals fit. An intermediate prefix does not.
+    const std::array<std::int64_t, 3> positive_cancel{maximum, 1, -1};
+    const std::array<std::int64_t, 3> negative_cancel{minimum, -1, 1};
+    for (const auto& input : {positive_cancel, negative_cancel}) {
+        const auto result = checked_total(input);
+        if (result || result.error() != total_error::overflow) { return 9; }
+    }
+    const std::array<std::int64_t, 4> endpoints{maximum, 0, minimum, 1};
+    if (checked_total(endpoints).value_or(1) != 0) { return 10; }
     for (const auto text : {"", "1x", " 1", "+1", "--1"}) {
         const auto result = parse_number(text);
         if (result || result.error() != total_error::invalid_number) { return 5; }

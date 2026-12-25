@@ -1,7 +1,19 @@
 {
   "schema_version": 1,
-  "research_date": "2026-11-07",
+  "research_date": "2026-12-25",
   "features": [
+    {
+      "id": "checked_add",
+      "title": "Checked integer addition with ::ckd_add",
+      "standard": 26,
+      "flags": [],
+      "papers": ["P3370"],
+      "use_when": "Check every prefix sum or detect overflow into a narrower destination without evaluating overflowing signed arithmetic.",
+      "caveat": "Import std.compat for the global function. A true return signals overflow. Discard the stored result on that path. Inspect the target build before assuming a particular instruction.",
+      "source_url": "https://eel.is/c++draft/stdckdint.h.syn",
+      "keywords": ["overflow", "ckd_add", "std.compat", "arithmetic", "sum"],
+      "recipe": "checked_add.cpp"
+    },
     {
       "id": "expected",
       "title": "Typed recoverable errors",

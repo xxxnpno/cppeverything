@@ -26,7 +26,7 @@ class NativeGenerationTests(unittest.TestCase):
             report = json.loads(output.getvalue())
             self.assertTrue(report["native_library"])
             policy = tomllib.loads((project / "cppe.toml").read_text())
-            self.assertEqual(policy["toolchain"]["required_features"], ["function_ref"])
+            self.assertEqual(policy["toolchain"]["required_features"], ["checked_add", "function_ref"])
             result = lint(project)
             self.assertTrue(result["ok"])
             self.assertEqual(result["findings"], [])

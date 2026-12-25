@@ -7,8 +7,7 @@ PROBE_ROOT = SKILL_ROOT / "assets/probes"
 CATALOG_PATH = SKILL_ROOT / "references/features.json"
 
 
-def load_catalog() -> dict[str, dict]:
-    document = json.loads(CATALOG_PATH.read_text(encoding="utf-8"))
+def load_catalog(document: dict) -> dict[str, dict]:
     result = {}
     for entry in document["features"]:
         name = entry["id"]
@@ -21,7 +20,8 @@ def load_catalog() -> dict[str, dict]:
     return result
 
 
-CATALOG = load_catalog()
+_DOCUMENT = json.loads(CATALOG_PATH.read_text(encoding="utf-8"))
+CATALOG = load_catalog(_DOCUMENT)
 FEATURES = {name: (entry["flags"], (PROBE_ROOT / entry["recipe"]).read_text(encoding="utf-8"))
             for name, entry in CATALOG.items()}
 
@@ -36,5 +36,5 @@ def search_features(query: str = "", include_source: bool = False) -> dict:
             if include_source:
                 item["source"] = FEATURES[name][1]
             matches.append(item)
-    return {"schema_version": 1, "research_date": "2026-11-07", "features": matches,
+    return {"schema_version": 1, "research_date": _DOCUMENT["research_date"], "features": matches,
             "note": "Catalog entries describe exact recipes. Only compiler probes establish availability."}

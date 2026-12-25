@@ -79,7 +79,7 @@ def main():
 
         for index, features in enumerate(([], ["reflection", "contracts"], ["function_ref", "optional_reference", "deleted_reason"])):
             expected_root, actual_root = base / f"python-{index}", base / f"native-{index}"
-            init_project(expected_root, "test_app", features)
+            init_project(expected_root, "test_app", ["checked_add", *features])
             command = ["init", actual_root, "--name", "test_app"]
             for feature in features:
                 command.extend(["--require", feature])

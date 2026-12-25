@@ -37,7 +37,7 @@ auto feature_search(const Context& context, std::string_view query, bool source)
         if (source) { item["source"] = read_text(path); }
         matches.push_back(std::move(item));
     }
-    return {{"schema_version",1},{"research_date","2026-11-07"},{"features",std::move(matches)},
+    return {{"schema_version",1},{"research_date",read_json(context.skill / "references/features.json").at("research_date")},{"features",std::move(matches)},
         {"note","Catalog entries describe exact recipes. Only compiler probes establish availability."}};
 }
 }
