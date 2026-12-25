@@ -11,20 +11,24 @@ struct Observation {
     std::optional<std::string> failure;
     std::string detail;
     [[nodiscard]] auto same_result(const Observation& other) const -> bool {
-        return !failure && !other.failure && returncode == other.returncode && out == other.out && err == other.err;
+        return !failure && !other.failure && returncode == other.returncode && out == other.out &&
+               err == other.err;
     }
 };
 [[nodiscard]] auto windows() noexcept -> bool;
 [[nodiscard]] auto configure_binary_io() noexcept -> bool;
+auto create_report(const std::filesystem::path& path, std::string_view contents) -> void;
 [[nodiscard]] auto executable_path() -> std::filesystem::path;
 [[nodiscard]] auto executable_file(const std::filesystem::path& path) -> bool;
 [[nodiscard]] auto native_arguments(int argc, char* argv[]) -> std::vector<std::string>;
 [[nodiscard]] auto environment() -> Environment;
 [[nodiscard]] auto environment_name_equal(std::string_view left, std::string_view right) -> bool;
-[[nodiscard]] auto path_component_equal(const std::filesystem::path& left, const std::filesystem::path& right) -> bool;
+[[nodiscard]] auto path_component_equal(const std::filesystem::path& left, const std::filesystem::path& right)
+    -> bool;
 [[nodiscard]] auto platform_description() -> std::string;
 [[nodiscard]] auto machine_description() -> std::string;
 [[nodiscard]] auto observe(const std::vector<std::string>& arguments, const std::filesystem::path& cwd,
-    std::string_view input = {}, double timeout = 10, std::size_t output_limit = 8 * 1024 * 1024,
-    const std::optional<Environment>& variables = std::nullopt) -> Observation;
+                           std::string_view input = {}, double timeout = 10,
+                           std::size_t output_limit = 8 * 1024 * 1024,
+                           const std::optional<Environment>& variables = std::nullopt) -> Observation;
 }

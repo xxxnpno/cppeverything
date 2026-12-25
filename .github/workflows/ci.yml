@@ -26,7 +26,6 @@ jobs:
         with:
           python-version: '${{ matrix.python }}'
       - run: python -m unittest discover -s tests -v
-      - run: python cppe.py lint . --strict
 
   native:
     runs-on: ubuntu-latest
@@ -38,8 +37,6 @@ jobs:
       matrix:
         include:
           - build_type: Debug
-            sanitize: 'OFF'
-          - build_type: Release
             sanitize: 'OFF'
           - build_type: Debug
             sanitize: 'ON'
@@ -58,9 +55,9 @@ jobs:
           cmake --build build/native --parallel 2
       - name: Native data, filesystem and process controls
         run: ctest --test-dir build/native --output-on-failure --output-junit native-ctest.xml
-      - name: Native command migration checks
+      - name: Check self-hosting and policy
         run: |
-          python tests/integration_self_hosting.py --cli build/native/bin/cppe --output reports/self-hosting-foundation.json
+          python tests/integration_self_hosting.py --cli build/native/bin/cppe --output reports/self-hosting.json
           build/native/bin/cppe lint . --strict
       - name: Generate and verify with the native toolkit
         run: |
@@ -76,7 +73,7 @@ jobs:
           path: |
             build/native/native-ctest.xml
             build/native/Testing/Temporary/LastTest.log
-            reports/self-hosting-foundation.json
+            reports/self-hosting.json
             reports/native-generated-verification.json
             build/native-generated/build/**/ctest.xml
             build/native-generated/build/**/capabilities.json
@@ -84,7 +81,7 @@ jobs:
 
   gcc:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 35
     strategy:
       fail-fast: false
       matrix:
@@ -100,10 +97,20 @@ jobs:
           python3 -m venv /opt/cppe-tools
           /opt/cppe-tools/bin/pip install cmake==4.4.4
           echo /opt/cppe-tools/bin >> "$GITHUB_PATH"
-      - name: Tooling tests
+      - name: Build and verify the Release CLI
+        run: |
+          cmake -S . -B build/native -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build build/native --parallel 2
+          ctest --test-dir build/native --output-on-failure --output-junit native-ctest.xml
+          python tests/integration_self_hosting.py --cli build/native/bin/cppe --output reports/self-hosting.json
+          build/native/bin/cppe lint . --strict
+      - name: Native CLI and reference tests
         run: python -m unittest discover -s tests -v
       - name: Discover and verify every successful recipe together
         run: python tests/integration_compiler.py --sanitize
+      - name: Check linked code, kernel correctness and compiled negative controls
+        if: matrix.image == 'gcc:16.2.0-trixie'
+        run: python tests/integration_assembly.py --sanitize --expect-add-jo --sweep
       - name: Independent evaluator positive and negative controls
         if: matrix.image == 'gcc:16.2.0-trixie'
         run: python tests/integration_evaluations.py --sanitize --output reports/evaluation-controls.json
@@ -118,6 +125,8 @@ jobs:
           name: 'gcc-evidence-${{ strategy.job-index }}'
           path: |
             reports/
+            build/native/native-ctest.xml
+            build/native/Testing/Temporary/LastTest.log
             build/sample/build/**/capabilities.json
             build/sample/build/**/cppe-profile.json
             build/sample/build/**/verification.json

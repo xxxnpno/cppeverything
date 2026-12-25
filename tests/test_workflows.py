@@ -6,9 +6,10 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from native_cli import launcher, requires_native
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "skills/cpp26/scripts"))
+sys.path.insert(0, str(ROOT / "tests/oracle"))
 from cppe_core.catalog import search_features
 from cppe_core.cli import main
 from cppe_core.evaluation import prepare, evaluate
@@ -114,17 +115,18 @@ class EvaluationTests(unittest.TestCase):
             self.assertEqual(result["status"], "failed")
             self.assertFalse(result["interface"]["ok"])
 
+    @requires_native
     def test_installed_skill_keeps_catalog_and_evaluation_assets(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary) / "task"
             prepare("bounded_queue", root, "codex")
             entry = root / ".agents/skills/cpp26/scripts/cppe.py"
-            result = subprocess.run([sys.executable, str(entry), "features", "optional borrow", "--json"], capture_output=True, text=True)
+            result = launcher(entry, "features", "optional borrow", "--json")
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual(json.loads(result.stdout)["features"][0]["id"], "optional_reference")
             self.assertTrue((entry.parents[1] / "assets/evaluations/bounded_queue/grader.cpp").is_file())
             destination = Path(temporary) / "selection from installed skill"
-            result = subprocess.run([sys.executable, str(entry), "eval", "prepare", "ranked_selection", str(destination)], capture_output=True, text=True)
+            result = launcher(entry, "eval", "prepare", "ranked_selection", destination)
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertTrue((destination / "src/selection.cppm").is_file())
             self.assertIn("function_ref", (destination / "src/selection.cppm").read_text())

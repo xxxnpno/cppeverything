@@ -3,7 +3,6 @@ on:
   push:
     branches: [main]
     paths:
-      - .github/workflows/trunk.yml
       - containers/Dockerfile.trunk
   workflow_dispatch:
     inputs:
@@ -30,7 +29,11 @@ jobs:
         run: |
           mkdir -p reports
           docker run --rm -v "$PWD:/workspace" -w /workspace cppe-trunk bash -c '
+            set -eu
             cp /opt/gcc-trunk/REVISION reports/gcc-trunk-revision.txt
+            cmake -S . -B build/native -G Ninja -DCMAKE_BUILD_TYPE=Release
+            cmake --build build/native --parallel 2
+            ctest --test-dir build/native --output-on-failure
             python -m unittest discover -s tests -q &&
             python tests/integration_compiler.py --project build/trunk-sample --reports reports/trunk --sanitize &&
             python tests/integration_porting.py --sanitize --output reports/trunk-porting-controls.json

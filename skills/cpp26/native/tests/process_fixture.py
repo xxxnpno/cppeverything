@@ -23,3 +23,8 @@ elif mode == "flood":
         os.write(1, b"x" * 65536)
 elif mode == "close":
     sys.stdin.close()
+elif mode == "close-outputs":
+    os.close(1)
+    os.close(2)
+    time.sleep(0.01)
+    os._exit(23)

@@ -1,0 +1,212 @@
+"""Black-box controls for the shipping C++ executable. No compiler invocation in these tests."""
+import base64
+import hashlib
+import json
+import os
+import statistics
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+
+from native_cli import CLI, SKILL, command, invoke, requires_native
+from integration_assembly import independent_oracle
+from cppe_core.case_study import ledger_example
+
+ECHO = "import sys; sys.stdout.buffer.write(sys.stdin.buffer.read())"
+
+
+@requires_native
+class NativeCLI(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory(prefix="native tests ")
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+        self.manifest = self.root / "port.json"
+        self.data = {"schema_version": 1, "name": "native controls",
+                     "reference": {"argv": ["{python}", "-c", ECHO]},
+                     "candidate": {"argv": ["{python}", "-c", ECHO]},
+                     "cases": [{"id": "binary", "stdin_base64": "AP8NGg==", "benchmark": True,
+                                "expect": {"returncode": 0, "stdout_base64": "AP8NGg==", "stderr": ""}}]}
+
+    def raw(self, *args, status):
+        result = subprocess.run(command(*args), cwd=self.root, capture_output=True, timeout=30)
+        self.assertEqual(result.returncode, status, (args, result.stderr[:1000], result.stdout[:1000]))
+        return result
+
+    def port(self, *, status=0, bench=False):
+        self.manifest.write_text(json.dumps(self.data), encoding="utf-8")
+        args = ["port", "bench" if bench else "check", self.manifest, "--json"]
+        if bench:
+            args += ["--runs", "3", "--warmup", "2"]
+        report = json.loads(self.raw(*args, status=status).stdout)
+        self.assertEqual(report["exit_code"], status)
+        self.assertEqual(report["ok"], status == 0)
+        return report
+
+    def test_exact_streams_nonzero_exit_and_literal_arguments(self):
+        code = ("import sys; assert sys.argv[1:] == ['', 'space and λ', 'a;b', '$HOME']; "
+                "sys.stderr.buffer.write(b'\\x00\\xff');" + ECHO + "; raise SystemExit(37)")
+        for actor in ("reference", "candidate"):
+            self.data[actor]["argv"][-1] = code
+        entry = self.data["cases"][0]
+        entry["args"] = ["", "space and λ", "a;b", "$HOME"]
+        entry["expect"].pop("stderr")
+        entry["expect"].update(returncode=37, stderr_base64="AP8=")
+        report = self.port()
+        self.assertEqual(report["cases"][0]["candidate"]["stderr"]["preview_base64"], "AP8=")
+
+    def test_wrong_reference_blocks_before_candidate(self):
+        self.data["cases"][0]["expect"]["stdout_base64"] = "AQ=="
+        report = self.port(status=2, bench=True)
+        self.assertIsNone(report["cases"][0]["candidate"])
+        self.assertEqual(report["benchmarks"], [])
+        self.assertEqual(report["benchmark_status"], "skipped")
+
+    def test_non_utf8_difference_cannot_earn_measurements(self):
+        self.data["candidate"]["argv"][-1] = "import sys; sys.stdout.buffer.write(b'\\0\\xfe\\r\\x1a')"
+        report = self.port(status=1, bench=True)
+        self.assertEqual(report["cases"][0]["differences"], ["stdout"])
+        self.assertEqual(report["benchmarks"], [])
+
+    def test_alternating_pairs_exclude_warmup_and_redact_environment(self):
+        overrides = {"CPPE_FIXTURE": "only-visible-to-the-child", "CPPE_EXTRA": "λ🦀\n\t\\\x7f"}
+        self.data["candidate"]["env"] = overrides
+        report = self.port(bench=True)
+        self.assertNotIn("only-visible-to-the-child", json.dumps(report))
+        fingerprint = hashlib.sha256(json.dumps(overrides, sort_keys=True).encode()).hexdigest()
+        self.assertEqual(report["commands"]["candidate"]["environment_overrides_sha256"], fingerprint)
+        row = report["benchmarks"][0]
+        self.assertEqual(len(row["observations"]), 10)
+        self.assertEqual([x["actor"] for x in row["observations"][:4]], ["reference", "candidate", "candidate", "reference"])
+        self.assertEqual(len(row["paired_ratios"]), 3)
+        self.assertEqual(len(row["reference"]["samples_seconds"]), 3)
+        a = row["reference"]["samples_seconds"]
+        b = row["candidate"]["samples_seconds"]
+        ratios = [x / y for x, y in zip(a, b)]
+        self.assertEqual(row["median_paired_ratio"], statistics.median(ratios))
+        self.assertEqual(row["median_ratio_by_order"]["AB"], statistics.median(ratios[::2]))
+        self.assertEqual(row["median_ratio_by_order"]["BA"], statistics.median(ratios[1::2]))
+        self.assertEqual(row["candidate_faster_pairs"], sum(x > y for x, y in zip(a, b)))
+
+    def test_process_report_escapes_text_and_preserves_prior_evidence(self):
+        self.data["name"] = "run <img src=x>"
+        self.data["cases"][0]["id"] = "<script>input</script>"
+        self.manifest.write_text(json.dumps(self.data), encoding="utf-8")
+        page, data = self.root / "report.html", self.root / "evidence.json"
+        args = ["port", "bench", self.manifest, "--runs", 3, "--html", page, "--output", data]
+        self.raw(*args, status=0)
+        markup = page.read_text(encoding="utf-8")
+        self.assertIn("run &lt;img src=x&gt;", markup)
+        self.assertNotIn("<script>", markup)
+        self.assertNotIn(str(self.root), markup)
+        self.assertIn("Paired samples", markup)
+        self.assertTrue(json.loads(data.read_bytes())["ok"])
+        self.raw(*args, status=2)
+        self.assertEqual(page.read_text(encoding="utf-8"), markup)
+        other = self.root / "same"
+        self.raw("port", "check", self.manifest, "--html", other, "--output", other, status=2)
+        self.assertFalse(other.exists())
+        self.data["candidate"]["argv"][-1] = "pass"
+        self.manifest.write_text(json.dumps(self.data), encoding="utf-8")
+        self.raw("port", "bench", self.manifest, "--html", other, status=1)
+        self.assertIn("Timing withheld", other.read_text(encoding="utf-8"))
+
+    def test_unstable_warmup_suppresses_every_ratio(self):
+        code = ("import sys; from pathlib import Path; p=Path('seen'); "
+                "sys.stdout.buffer.write(b'bad' if p.exists() else sys.stdin.buffer.read()); p.touch()")
+        self.data["candidate"]["argv"][-1] = code
+        row = self.port(status=1, bench=True)["benchmarks"][0]
+        self.assertEqual(row["status"], "unstable-or-failed")
+        self.assertNotIn("paired_ratios", row)
+        self.assertNotIn("reference_over_candidate_median_ratio", row)
+
+    def test_modified_input_fixture_blocks_comparison(self):
+        fixture = self.root / "fixture.bin"
+        test = self.data["cases"][0]
+        fixture.write_bytes(base64.b64decode(test.pop("stdin_base64")))
+        test["stdin_file"] = fixture.name
+        self.data["candidate"]["argv"][-1] = "from pathlib import Path; Path('fixture.bin').write_bytes(b'changed'); " + ECHO
+        report = self.port(status=2, bench=True)
+        self.assertFalse(report["artifacts_unchanged"])
+        self.assertEqual(report["benchmarks"], [])
+        self.assertEqual(report["benchmark_status"], "skipped")
+
+    def test_missing_executable_is_a_blocked_launch(self):
+        self.data["candidate"]["argv"] = ["missing-tool-cppe-9325"]
+        report = self.port(status=2)
+        self.assertEqual(report["cases"][0]["candidate"]["failure"], "launch")
+
+    def test_timeout_and_output_limit_are_bounded(self):
+        for limit, value, code, failure in (
+                ("timeout_seconds", 1, "import time; time.sleep(20)", "timeout"),
+                ("output_limit_bytes", 4096, "import sys; sys.stdout.buffer.write(b'a'*1000000)", "output_limit")):
+            with self.subTest(limit=limit):
+                self.data[limit] = value
+                self.data["candidate"]["argv"][-1] = code
+                row = self.port(status=1)["cases"][0]["candidate"]
+                self.assertEqual(row["failure"], failure)
+                self.assertLessEqual(row["stdout"]["bytes"] + row["stderr"]["bytes"], 4096)
+                del self.data[limit]
+
+    def test_reject_invalid_contract_before_execution(self):
+        self.data["reference"]["argv"][-1] = "from pathlib import Path; Path('executed').touch()"
+        base = json.dumps(self.data)
+        for text in [base.replace('"name":', '"missing":'), base.replace('"returncode": 0', '"returncode": -11'),
+                     base.replace('"schema_version": 1', '"schema_version": true'),
+                     base.replace('"schema_version": 1', '"schema_version": 1, "schema_version": 1'),
+                     base.replace('"stdin_base64":', '"stdin": "", "stdin_base64":'),
+                     base.replace("AP8NGg==", "===!"), base.replace('"benchmark": true', '"benchmark": 1'),
+                     base.replace('"binary"', '""'), base.replace('"argv":', '"argv2":')]:
+            self.manifest.write_text(text, encoding="utf-8")
+            self.raw("port", "check", self.manifest, status=2)
+            self.assertFalse((self.root / "executed").exists())
+
+    def test_native_example_matches_python_port_cases_and_fixtures(self):
+        native, reference = self.root / "native", self.root / "oracle"
+        invoke("port", "example", native, "--library", expected=0)
+        ledger_example(reference, library=True)
+        for path in ["port.json", "port-native.json", "port-cpp-consumer.json"]:
+            self.assertEqual(json.loads((native/path).read_bytes()), json.loads((reference/path).read_bytes()))
+        for fixture in (reference / "fixtures").iterdir():
+            self.assertEqual(fixture.read_bytes(), (native / "fixtures" / fixture.name).read_bytes())
+
+    def test_no_interpreter_required_for_standalone_commands(self):
+        env = dict(os.environ, CPPE_SKILL_ROOT=str(SKILL), PATH="", CPPE_PYTHON="missing-interpreter")
+        for args in (["features", "checked_add", "--source", "--json"], ["eval", "list", "--json"],
+                     ["asm", "example", str(self.root / "lab")], ["port", "example", str(self.root / "ledger")],
+                     ["eval", "prepare", "bounded_queue", str(self.root / "grader"), "--json"],
+                     ["lint", str(self.root / "lab"), "--strict", "--json"]):
+            result = subprocess.run([str(CLI), *args], env=env, cwd=self.root, capture_output=True, timeout=30)
+            self.assertEqual(result.returncode, 0, (args, result.stderr[:500]))
+            self.assertTrue(json.loads(result.stdout))
+        independent_oracle(self.root / "lab/workload.txt")
+
+    def test_grading_does_not_run_candidate_configuration(self):
+        for task, unit in (("checked_total", "total"), ("bounded_queue", "queue"), ("ranked_selection", "selection")):
+            target = self.root / task
+            invoke("eval", "prepare", task, target, "--json", expected=0)
+            interface = target / "src" / (unit + ".cppm")
+            interface.write_bytes(interface.read_bytes() + b"\nexport int changed();")
+            report = invoke("eval", "grade", task, target, "--json", expected=1)
+            self.assertFalse(report["interface"]["ok"])
+            self.assertNotIn("verification", report)
+            interface.write_bytes(b"\xff")
+            report = invoke("eval", "grade", task, target, "--json", expected=1)
+            self.assertTrue(report["input_errors"])
+
+    def test_cli_guards_and_non_overwrite(self):
+        target = self.root / "evidence.json"
+        target.write_text("unchanged", encoding="utf-8")
+        for args in (["asm", "inspect", CLI, "--symbol", "main", "--output", target],
+                     ["asm", "inspect", CLI, "--symbol", "main", "--loop", "1"],
+                     ["asm", "bench", self.root, "--runs", "2"], ["asm", "bench", self.root, "--warmup", "-1"],
+                     ["asm", "example", self.root], ["eval", "prepare", "checked_total", self.root],
+                     ["init", self.root, "--name", "../escape"], ["install", "--project", self.root, "--agent", "unknown"]):
+            self.raw(*args, status=2)
+        self.assertEqual(target.read_text(encoding="utf-8"), "unchanged")
+
+
+if __name__ == "__main__":
+    unittest.main()

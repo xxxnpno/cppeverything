@@ -2,7 +2,7 @@
 import json
 from pathlib import Path
 
-SKILL_ROOT = Path(__file__).resolve().parents[2]
+SKILL_ROOT = Path(__file__).resolve().parents[3] / "skills/cpp26"
 PROBE_ROOT = SKILL_ROOT / "assets/probes"
 CATALOG_PATH = SKILL_ROOT / "references/features.json"
 

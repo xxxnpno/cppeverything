@@ -186,7 +186,8 @@ def main(argv: list[str] | None = None) -> int:
                     print("No C++ files found; this is not a passing check.")
             return 0 if report["ok"] else 1
         if args.command == "init":
-            init_project(Path(args.path), args.name, args.require)
+            # Only the sum starter needs this recipe. Other scaffolds replace its implementation.
+            init_project(Path(args.path), args.name, list(dict.fromkeys(["checked_add", *args.require])))
             if args.agent:
                 install_skill(Path(args.path), args.agent)
             print(f"Created {Path(args.path).resolve()}. Run cppe.py verify <project> --cxx /path/to/g++.")

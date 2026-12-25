@@ -7,10 +7,11 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
+from native_cli import launcher, requires_native
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "skills/cpp26/scripts"))
+sys.path.insert(0, str(ROOT / "tests/oracle"))
 from cppe_core.case_study import ledger_example
 from cppe_core.cli import main
 from cppe_core.execution import Observation, observe
@@ -227,11 +228,10 @@ class PortTests(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertEqual(json.loads(output.getvalue()), json.loads((self.root / "evidence.json").read_text()))
 
+    @requires_native
     def test_installed_skill_generates_case_study_without_repository_imports(self):
         destination = install_skill(self.root, "codex")
-        import subprocess
-        result = subprocess.run([sys.executable, str(destination / "scripts/cppe.py"), "port", "example", str(self.root / "ledger")],
-                                capture_output=True, text=True)
+        result = launcher(destination / "scripts/cppe.py", "port", "example", self.root / "ledger")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(json.loads(result.stdout)["cases"], 76)
         with self.assertRaises(ValueError):

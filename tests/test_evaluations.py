@@ -9,7 +9,7 @@ import unittest
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "skills/cpp26/scripts"))
+sys.path.insert(0, str(ROOT / "tests/oracle"))
 from cppe_core.evaluation import TASKS, _selection_cases, _selection_oracle, evaluate, prepare
 from cppe_core.execution import Observation
 from cppe_core.lint import lint

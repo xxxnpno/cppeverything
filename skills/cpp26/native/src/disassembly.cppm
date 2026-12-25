@@ -1,0 +1,369 @@
+export module cppe.disassembly;
+import std;
+import cppe.common;
+import cppe.process;
+
+export namespace cppe::assembly {
+struct Symbol {
+    std::string name;
+    std::uint64_t size{}; // Zero means the symbol table gave no reliable extent.
+    [[nodiscard]] auto record() const -> Json {
+        return {{"name", name}, {"size", size ? Json(size) : Json(nullptr)}};
+    }
+};
+struct Table {
+    std::string format;
+    std::vector<Symbol> symbols;
+};
+
+auto tool_path(std::string_view program) -> fs::path {
+    const auto path = find_program(program, fs::current_path(), environment());
+    if (!executable_file(path)) {
+        throw std::invalid_argument("Tool not found: " + std::string(program));
+    }
+    return path;
+}
+
+auto tool_output(const Strings& args, double timeout, std::string_view input = {}) -> std::string {
+    auto env = environment();
+    for (const auto& [key, value] :
+         std::array<std::pair<std::string, std::string>, 2>{{{"LC_ALL", "C"}, {"DEBUGINFOD_URLS", ""}}}) {
+        std::erase_if(env, [&](const auto& item) { return environment_name_equal(key, item.first); });
+        env[key] = value;
+    }
+    auto result = observe(args, fs::current_path(), input, timeout, 32 * 1024 * 1024, env);
+    if (result.failure || result.returncode != 0 || !trim(result.err).empty()) {
+        auto error = result.detail.empty() ? trim(result.err.substr(0, 2048)) : result.detail;
+        error = utf8_encode(utf8_decode(error, true));
+        const auto reason = result.failure.value_or("exit " + std::to_string(result.returncode.value_or(-1)));
+        throw std::runtime_error(path_text(path_from(args.front()).filename()) + " (" + reason +
+                                 "): " + error);
+    }
+    validate_utf8(result.out);
+    return std::move(result.out);
+}
+
+auto unsigned_number(std::string_view text, int base = 10) -> std::uint64_t {
+    std::uint64_t value{};
+    const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), value, base);
+    if (error != std::errc{} || end != text.data() + text.size()) {
+        throw std::invalid_argument("Expected an unsigned number, got '" + std::string(text.substr(0, 80)) +
+                                    "'");
+    }
+    return value;
+}
+}
+
+namespace cppe::assembly {
+auto strip(std::string_view line) -> std::string_view {
+    const auto begin = line.find_first_not_of(" \t\r\n");
+    if (begin == line.npos) {
+        return {};
+    }
+    return line.substr(begin, line.find_last_not_of(" \t\r\n") - begin + 1);
+}
+auto word(std::string_view& line) -> std::string_view {
+    line = strip(line);
+    const auto end = line.find_first_of(" \t");
+    const auto token = line.substr(0, end);
+    line.remove_prefix(token.size());
+    return token;
+}
+
+auto elf_entry(std::string_view line) -> std::optional<Symbol> {
+    // ELF flags span seven columns and the last is F for a function.
+    const auto position = line.find(' ');
+    if (position == line.npos || position + 8 >= line.size() || line[position + 7] != 'F') {
+        return {};
+    }
+    if (line.substr(0, position).find_first_not_of("0123456789abcdef") != line.npos) {
+        return {};
+    }
+    line.remove_prefix(position + 8);
+    const auto section = word(line);
+    if (section.empty() || section == "*UND*") {
+        return {};
+    }
+    const auto size = unsigned_number(word(line), 16);
+    line = strip(line);
+    for (const auto visibility : {".hidden ", ".internal ", ".protected "}) {
+        if (line.starts_with(visibility)) {
+            word(line);
+            line = strip(line);
+            break;
+        }
+    }
+    if (line.empty()) {
+        return {};
+    }
+    return Symbol{std::string(line), size};
+}
+
+auto coff_entry(std::string_view line) -> std::optional<Symbol> {
+    if (!line.starts_with('[')) {
+        return {};
+    }
+    const auto field = [&](std::string_view key) -> std::string_view {
+        const auto start = line.find(key);
+        if (start == line.npos) {
+            return {};
+        }
+        const auto end = line.find(')', start);
+        if (end == line.npos) {
+            return {};
+        }
+        return strip(line.substr(start + key.size(), end - start - key.size()));
+    };
+    const auto section = field("(sec ");
+    if (section.empty() || section.front() < '1' || section.front() > '9' || field("(ty ") != "20") {
+        return {};
+    }
+    const auto address = line.find(" 0x", line.find("(ty "));
+    if (address == line.npos) {
+        return {};
+    }
+    line.remove_prefix(address + 3);
+    static_cast<void>(unsigned_number(word(line), 16));
+    if (strip(line).empty()) {
+        return {};
+    }
+    return Symbol{std::string(strip(line)), 0};
+}
+
+export auto symbol_table(std::string_view text) -> Table {
+    Table result;
+    for (auto line : text | std::views::split('\n')) {
+        const auto row = strip(std::string_view(line));
+        if (row.starts_with("In archive ")) {
+            throw std::invalid_argument("Select a single object or linked binary, not an archive");
+        }
+        if (const auto start = row.find("file format ");
+            start != row.npos && strip(row.substr(0, start)).ends_with(':')) {
+            if (!result.format.empty()) {
+                throw std::invalid_argument("Expected exactly one artifact");
+            }
+            result.format = strip(row.substr(start + 12));
+            if (result.format != "elf64-x86-64" && result.format != "pe-x86-64" &&
+                result.format != "pei-x86-64") {
+                throw std::invalid_argument("Expected an x86-64 ELF or PE/COFF binary, got " + result.format);
+            }
+        } else if (!result.format.empty()) {
+            auto entry = result.format == "elf64-x86-64" ? elf_entry(row) : coff_entry(row);
+            if (entry) {
+                result.symbols.push_back(std::move(*entry));
+            }
+        }
+    }
+    if (result.symbols.empty()) {
+        throw std::invalid_argument("No function symbols. Use an unstripped x86-64 artifact.");
+    }
+    return result;
+}
+
+export auto resolve_symbol(const Table& table, std::string_view query) -> Symbol {
+    if (trim(query).empty()) {
+        throw std::invalid_argument("Supply a nonempty symbol name");
+    }
+    for (const bool exact : {true, false}) {
+        const Symbol* selected{};
+        Strings names;
+        std::size_t count{};
+        for (const auto& symbol : table.symbols) {
+            if (exact ? symbol.name == query : symbol.name.contains(query)) {
+                if (++count <= 8) {
+                    names.push_back(symbol.name);
+                }
+                selected = &symbol;
+            }
+        }
+        if (count > 1) {
+            throw std::invalid_argument(
+                "Ambiguous symbol '" + std::string(query) + "' (" + std::to_string(count) +
+                " matches). Select a unique name or one object.\n  " + join(names, "\n  "));
+        }
+        if (selected) {
+            return *selected;
+        }
+    }
+    throw std::invalid_argument("No function matches '" + std::string(query) +
+                                "'. Run asm list or inspect its caller if it was inlined or eliminated.");
+}
+
+export auto valid_mnemonic(std::string_view name) -> bool {
+    return !name.empty() && name.front() >= 'a' && name.front() <= 'z' &&
+           name.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789_.") == name.npos;
+}
+auto instruction_kind(std::string_view name) -> std::string_view {
+    if (name == "jmp" || name == "ljmp") {
+        return "jump";
+    }
+    if (name.starts_with('j') || name.starts_with("loop")) {
+        return "conditional";
+    }
+    if (name == "call" || name == "lcall") {
+        return "call";
+    }
+    if (name == "ret" || name == "retf" || name == "iret" || name == "iretq") {
+        return "return";
+    }
+    return "other";
+}
+
+struct Instruction {
+    std::uint64_t offset{};
+    std::string bytes;
+    std::string text;
+    std::string mnemonic;
+    std::string_view kind;
+    std::optional<std::uint64_t> target;
+};
+
+auto instruction(std::string_view line, std::uint64_t start, std::string& code) -> Instruction {
+    const auto colon = line.find(':');
+    if (colon == line.npos || unsigned_number(line.substr(0, colon), 16) != start + code.size()) {
+        throw std::invalid_argument("Incomplete disassembly near " + std::string(line.substr(0, 120)));
+    }
+    line.remove_prefix(colon + 1);
+    Instruction item;
+    item.offset = code.size();
+    while (!line.empty()) {
+        const auto token = word(line);
+        if (token.size() != 2 || token.find_first_not_of("0123456789abcdef") != token.npos) {
+            item.text = token;
+            break;
+        }
+        code += static_cast<char>(unsigned_number(token, 16));
+        if (!item.bytes.empty()) {
+            item.bytes += ' ';
+        }
+        item.bytes += token;
+    }
+    while (!line.empty()) {
+        const auto token = word(line);
+        if (!token.empty()) {
+            item.text += ' ';
+            item.text += token;
+        }
+    }
+    auto operands = std::string_view(item.text);
+    constexpr std::string_view prefixes[] = {
+        "lock", "rep", "repz", "repnz", "repe",   "repne",  "bnd", "notrack",  "cs",      "ds",
+        "es",   "fs",  "gs",   "ss",    "data16", "addr32", "rex", "xacquire", "xrelease"};
+    do {
+        item.mnemonic = word(operands);
+    } while (std::ranges::contains(prefixes, item.mnemonic) || item.mnemonic.starts_with("rex."));
+    if (!valid_mnemonic(item.mnemonic) || code.size() == item.offset || code.size() - item.offset > 15) {
+        throw std::invalid_argument("Undecoded x86-64 instruction at +0x" + hex(item.offset, 1) + ": " +
+                                    item.text.substr(0, 120));
+    }
+    item.kind = instruction_kind(item.mnemonic);
+    if (item.kind == "jump" || item.kind == "conditional" || item.kind == "call") {
+        const auto absolute = word(operands);
+        if (!absolute.empty() && absolute.find_first_not_of("0123456789abcdef") == absolute.npos &&
+            strip(operands).starts_with('<') && operands.ends_with('>')) {
+            item.target = unsigned_number(absolute, 16);
+        }
+    }
+    return item;
+}
+
+export auto decode(std::string_view text, const Symbol& symbol) -> Json {
+    std::optional<std::uint64_t> base;
+    std::vector<Instruction> instructions;
+    std::string code;
+    for (auto line : text | std::views::split('\n')) {
+        const auto row = strip(std::string_view(line));
+        if (row.empty()) {
+            continue;
+        }
+        const auto label = row.find(" <");
+        if (row.ends_with(">:") && label != row.npos &&
+            row.substr(0, label).find_first_not_of("0123456789abcdef") == row.npos) {
+            if (base) {
+                break;
+            }
+            if (row.substr(label + 2, row.size() - label - 4) == symbol.name) {
+                base = unsigned_number(row.substr(0, label), 16);
+            }
+            continue;
+        }
+        if (!base) {
+            continue;
+        }
+        if (row.starts_with("Disassembly of section ")) {
+            break;
+        }
+        instructions.push_back(instruction(row, *base, code));
+    }
+    if (!base || instructions.empty()) {
+        throw std::invalid_argument("No disassembly for '" + symbol.name +
+                                    "'. Inspect a non-LTO object or a linked image.");
+    }
+    if (symbol.size && symbol.size != code.size()) {
+        throw std::invalid_argument("Incomplete symbol " + symbol.name + ", expected " +
+                                    std::to_string(symbol.size) + " bytes, decoded " +
+                                    std::to_string(code.size()));
+    }
+
+    // Only prune unreferenced terminal padding when the table omitted the size.
+    auto kept = instructions.size();
+    while (kept && instructions[kept - 1].mnemonic == "nop") {
+        --kept;
+    }
+    std::size_t padding{};
+    if (!symbol.size && kept && kept < instructions.size() &&
+        (instructions[kept - 1].kind == "return" || instructions[kept - 1].kind == "jump")) {
+        const auto offset = instructions[kept].offset;
+        const auto targeted = [&](const Instruction& item) {
+            return item.target && *item.target >= *base + offset && *item.target < *base + code.size();
+        };
+        if (std::ranges::none_of(instructions, targeted)) {
+            padding = code.size() - offset;
+            instructions.resize(kept);
+            code.resize(offset);
+        }
+    }
+    std::set<std::uint64_t> offsets;
+    for (const auto& item : instructions) {
+        offsets.insert(item.offset);
+    }
+    Json records = Json::array(), edges = Json::array(), histogram = Json::object();
+    std::map<std::string, std::size_t> counts;
+    std::size_t calls{}, jumps{}, branches{};
+    for (const auto& item : instructions) {
+        Json row{{"offset", item.offset},     {"bytes", item.bytes}, {"asm", item.text},
+                 {"mnemonic", item.mnemonic}, {"kind", item.kind},   {"display", item.text}};
+        if (item.target) {
+            const auto offset = *item.target - *base;
+            row["target_offset"] = std::bit_cast<std::int64_t>(offset);
+            if (offsets.contains(offset)) {
+                const auto before_symbol = item.text.substr(0, item.text.find(" <"));
+                row["display"] = before_symbol.substr(0, before_symbol.rfind(' ')) + " +0x" + hex(offset, 1);
+                if (offset <= item.offset && (item.kind == "conditional" || item.kind == "jump")) {
+                    edges.push_back(Json{{"start", offset}, {"end", item.offset}});
+                }
+            }
+        }
+        ++counts[item.mnemonic];
+        calls += item.kind == "call";
+        jumps += item.kind == "jump";
+        branches += item.kind == "conditional";
+        records.push_back(std::move(row));
+    }
+    for (const auto& [name, count] : counts) {
+        histogram[name] = count;
+    }
+    return {{"symbol", symbol.name},
+            {"address", "0x" + hex(*base, 1)},
+            {"code_sha256", sha256(code)},
+            {"trailing_nop_bytes", padding},
+            {"back_edges", std::move(edges)},
+            {"mnemonics", std::move(histogram)},
+            {"metrics", Json{{"instructions", instructions.size()},
+                             {"bytes", code.size()},
+                             {"calls", calls},
+                             {"conditional_branches", branches},
+                             {"jumps", jumps}}},
+            {"instructions", std::move(records)}};
+}
+}

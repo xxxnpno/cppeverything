@@ -7,9 +7,10 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from native_cli import launcher, requires_native
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "skills/cpp26/scripts"))
+sys.path.insert(0, str(ROOT / "tests/oracle"))
 from cppe_core.cli import main
 from cppe_core.lint import check_source, lint
 from cppe_core.probes import rank
@@ -129,13 +130,14 @@ class InstallationTests(unittest.TestCase):
                     init_project(destination, name, [])
                 self.assertFalse(destination.exists())
 
+    @requires_native
     def test_copied_skill_is_self_contained_and_non_overwriting(self):
         with tempfile.TemporaryDirectory(prefix="cppe space ") as temporary:
             project = Path(temporary)
             for agent in ("codex", "claude"):
                 installed = install_skill(project, agent)
                 entry = installed / "scripts/cppe.py"
-                result = subprocess.run([sys.executable, str(entry), "init", str(project / agent), "--name", "installed_app"], capture_output=True, text=True)
+                result = launcher(entry, "init", project / agent, "--name", "installed_app")
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertTrue((project / agent / "src/total.cppm").is_file())
                 with self.assertRaises(ValueError):

@@ -1,0 +1,101 @@
+export module cppe.mca;
+import std;
+import cppe.common;
+import cppe.disassembly;
+
+export namespace cppe::assembly {
+auto loop_source(const Json& code, int loop) -> std::pair<std::string, std::size_t> {
+    const auto& edges = code.at("back_edges");
+    if (loop < 1 || static_cast<std::size_t>(loop) > edges.size()) {
+        throw std::invalid_argument("Select a back edge from 1 through " + std::to_string(edges.size()) +
+                                    " from asm inspect");
+    }
+    const auto& edge = edges[static_cast<std::size_t>(loop - 1)];
+    const auto start = edge.at("start").get<std::int64_t>(), end = edge.at("end").get<std::int64_t>();
+    std::string source = ".intel_syntax noprefix\n.Lrepeat:\n";
+    std::size_t count{};
+    for (const auto& item : code.at("instructions").as_array()) {
+        const auto offset = item.at("offset").get<std::int64_t>();
+        if (offset < start || offset > end) {
+            continue;
+        }
+        auto line = item.at("asm").get<std::string>();
+        line = trim(line.substr(0, line.find('#')));
+        const auto kind = item.at("kind").get<std::string>();
+        if (offset == end) {
+            line = item.at("mnemonic").get<std::string>() + " .Lrepeat";
+        } else if (kind == "conditional" && item.contains("target_offset")) {
+            const auto target = item.at("target_offset").get<std::int64_t>();
+            if (start <= target && target <= end) {
+                throw std::invalid_argument(
+                    "Region contains internal control flow. Select a simple inner loop.");
+            }
+            line = item.at("mnemonic").get<std::string>() + " .Lexit";
+        } else if (kind != "other") {
+            throw std::invalid_argument(
+                "Cannot model calls, returns, indirect or interior jumps as a linear path");
+        }
+        // Never send symbol text, comments or arbitrary directives to the assembler.
+        constexpr std::string_view letters = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ";
+        if (line.empty() || !letters.contains(line.front()) ||
+            line.find_first_not_of(
+                "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_., +*[]{}:-") != line.npos) {
+            throw std::invalid_argument("Unsupported operand in selected loop: " + line.substr(0, 120));
+        }
+        source += line + '\n';
+        ++count;
+    }
+    if (!count) {
+        throw std::invalid_argument("Selected loop contains no instructions");
+    }
+    return {source + ".Lexit:\n", count};
+}
+
+auto model_loop(const Json& code, int loop, const std::string& cpu, std::string_view program, double timeout)
+    -> Json {
+    if (cpu.empty() || cpu == "native" || cpu == "help" || cpu.starts_with('-') || cpu.starts_with('_') ||
+        cpu.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-") !=
+            cpu.npos) {
+        throw std::invalid_argument("Specify an explicit LLVM scheduling model such as skylake");
+    }
+    const auto [source, count] = loop_source(code, loop);
+    const auto tool = path_text(tool_path(program));
+    std::string version = "unknown";
+    for (const auto& line : split(tool_output({tool, "--version"}, timeout), '\n')) {
+        if (line.contains("version")) {
+            version = trim(line);
+            break;
+        }
+    }
+    const Strings args{tool,
+                       "-mtriple=x86_64",
+                       "-mcpu=" + cpu,
+                       "-iterations=100",
+                       "-json",
+                       "-output-asm-variant=1",
+                       "-instruction-info=false",
+                       "-resource-pressure=false"};
+    const auto data = parse_json(tool_output(args, timeout, source));
+    const auto& regions = data.at("CodeRegions").as_array();
+    if (regions.size() != 1) {
+        throw std::invalid_argument("Expected one llvm-mca region");
+    }
+    const auto& region = regions.front();
+    const auto& summary = region.at("SummaryView");
+    if (data.at("TargetInfo").at("CPUName").get<std::string>() != cpu ||
+        summary.at("Iterations").get<int>() != 100 || region.at("Instructions").as_array().size() != count ||
+        summary.at("Instructions").get<std::size_t>() != count * 100 ||
+        summary.at("BlockRThroughput").get<double>() <= 0.) {
+        throw std::invalid_argument("llvm-mca did not model the requested CPU and complete instruction path");
+    }
+    return {{"tool", tool},
+            {"version", version},
+            {"command", args},
+            {"cpu", cpu},
+            {"loop", loop},
+            {"input", source},
+            {"summary", summary},
+            {"scope", "Scheduling estimate for one fall-through path with exits not taken. Excludes real "
+                      "branch prediction, cache misses and wall time."}};
+}
+}

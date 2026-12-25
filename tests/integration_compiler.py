@@ -5,11 +5,9 @@ from pathlib import Path
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "skills/cpp26/scripts"))
+sys.path.insert(0, str(ROOT / "tests/oracle"))
 from cppe_core.catalog import FEATURES
-from cppe_core.probes import doctor
-from cppe_core.scaffold import init_project
-from cppe_core.verify import verify
+from native_cli import doctor, init_project, verify
 
 
 def main():

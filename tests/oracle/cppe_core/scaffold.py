@@ -6,7 +6,7 @@ import shutil
 
 from .catalog import FEATURES, PROBE_ROOT
 
-SKILL_ROOT = Path(__file__).resolve().parents[2]
+SKILL_ROOT = Path(__file__).resolve().parents[3] / "skills/cpp26"
 
 
 def init_project(destination: Path, name: str, features: list[str]) -> None:

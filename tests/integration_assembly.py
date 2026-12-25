@@ -1,0 +1,196 @@
+"""Run a copied plugin's kernel workflow on real x86-64 artifacts. No speed gate."""
+import argparse
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "tests/oracle"))
+from cppe_core.execution import observe
+from native_cli import BINARY, CLI, command
+
+
+def independent_oracle(path):
+    """Recompute every generated prefix using arbitrary-precision integers."""
+    seen = set()
+    for line in path.read_text(encoding="utf-8").splitlines():
+        name, calls, length, expected, *raw = line.split()
+        if name in seen or int(length) != len(raw) or int(calls) < 0:
+            raise AssertionError(("workload metadata", name))
+        total = 0
+        for value in map(int, raw):
+            total += value
+            if not -(2**63) <= total < 2**63:
+                total = "overflow"
+                break
+        if str(total) != expected:
+            raise AssertionError(("wrong expected output", name, total, expected))
+        seen.add(name)
+    if len(seen) != 512 or not {"short", "mixed", "positive", "tail-33", "tail-65537"} <= seen:
+        raise AssertionError("Incomplete workload")
+
+
+def exercise(root: Path, args, evidence: dict) -> None:
+    subprocess.run(command("install", "--project", root, "--agent", "codex"), cwd=root, timeout=60, check=True)
+    skill = root / ".agents/skills/cpp26"
+    if (skill / "scripts/cppe_core").exists():
+        raise AssertionError("The test-only Python implementation must stay outside the distribution")
+    binary_path = CLI
+    if args.build_copy:
+        build = skill / "build/native"
+        configure = ["cmake", "-S", str(skill / "native"), "-B", str(build), "-G", "Ninja",
+                     "-DCMAKE_BUILD_TYPE=Release", "-DCMAKE_CXX_COMPILER=" + args.cxx]
+        if args.deps:
+            for name in ("json", "tomlplusplus", "pugixml"):
+                directory = (args.deps / (name + "-src")).resolve(strict=True)
+                configure.append(f"-DFETCHCONTENT_SOURCE_DIR_{name.upper()}={directory.as_posix()}")
+        subprocess.run(configure, cwd=root, check=True, timeout=300)
+        subprocess.run(["cmake", "--build", str(build), "--parallel", "2"], cwd=root, check=True, timeout=900)
+        subprocess.run(["ctest", "--test-dir", str(build), "--output-on-failure"], cwd=root, check=True, timeout=120)
+        binary_path = build / "bin" / BINARY
+    invocation = [str(binary_path), "--python", "intentionally-missing-python"]
+    if not args.build_copy:
+        invocation += ["--skill-root", str(skill)]
+    evidence["standalone_build"] = args.build_copy
+    project = root / "sum lab"
+
+    def run(name, *argv, expected=0):
+        result = observe([*invocation, *map(str, argv)], root, timeout=600)
+        if result.failure or result.returncode != expected:
+            raise RuntimeError(f"{name}: {result.failure or result.returncode} "
+                               f"{result.stderr.decode(errors='replace')[:1000]} "
+                               f"{result.stdout.decode(errors='replace')[-1000:]}")
+        evidence[name] = json.loads(result.stdout)
+        print(f"{name} returned {expected}", flush=True)
+        return evidence[name]
+
+    def require(condition, reason):
+        if not condition:
+            raise RuntimeError(reason)
+
+    example = run("example", "asm", "example", project)
+    require(example["cases"] == 512, "Unexpected input corpus")
+    independent_oracle(project / "workload.txt")
+    run("debug", "verify", project, "--cxx", args.cxx, "--json")
+    if args.sanitize:
+        run("sanitize", "verify", project, "--cxx", args.cxx, "--sanitize", "--json")
+    benchmark = ["asm", "bench", project, "--cxx", args.cxx, "--objdump", args.objdump,
+                 "--runs", "3", "--warmup", "1", "--json"]
+    html = root / "comparison.html"
+    report = run("release", *benchmark, "--html", html)
+    require(report["bindings"]["verified"], "Unverified symbol binding")
+    page = html.read_text(encoding="utf-8")
+    require("Content-Security-Policy" in page and "Paired samples" in page and "<script" not in page
+            and str(project) not in page and project.as_posix() not in page, "Unexpected HTML report contents")
+    require(report["cases"] == 512 and [row["id"] for row in report["benchmarks"]] ==
+            ["short", "positive", "mixed"], "Missing benchmark inputs")
+    require(all([s["order"] for s in row["samples"]] == ["AB", "BA", "AB"]
+                and len(row["warmup"]) == 1 for row in report["benchmarks"]), "Incorrect pairing")
+    build = project / "build/release"
+    binary = build / ("cppe_bench.exe" if os.name == "nt" else "cppe_bench")
+    flags = ["--objdump", args.objdump, "--json"]
+    symbols = run("symbols", "asm", "list", binary, "--filter", "checked_total", *flags)
+    require(len(symbols["symbols"]) == 1, "Missing or ambiguous checked_total")
+    inspect = ["asm", "inspect", binary, "--symbol", "checked_total", *flags]
+    pinned = ["--sequence", "add,jo", "--forbid", "call"] if args.expect_add_jo else []
+    good = run("linked", *inspect, "--baseline-symbol", "bounds_total", *pinned)
+    require(good["candidate"] == report["assembly"]["candidate"], "Measured and inspected code differ")
+    require(good["comparison"]["diff"], "Missing before/after diff")
+    duplicate = observe([*invocation, *map(str, inspect), "--html", str(html)], root, timeout=30)
+    require(duplicate.returncode == 2 and html.read_text(encoding="utf-8") == page, "Clobbered a report")
+    application = build / ("hotpath.exe" if os.name == "nt" else "hotpath")
+    linked_app = run("application", "asm", "inspect", application, "--symbol", "checked_total", *flags, *pinned)
+    require(linked_app["candidate"]["code_sha256"] == good["candidate"]["code_sha256"],
+            "The example measured different bytes from the linked application")
+    bad = run("negative_guard", *inspect, "--max-instructions", "0", expected=1)
+    require(not bad["checks"][0]["ok"], "Impossible instruction budget passed")
+    unit, = [c["output"] for c in report["compile_commands"] if Path(c["file"]).name == "total.cpp"]
+    run("object", "asm", "inspect", unit, "--symbol", "checked_total", *flags, *pinned)
+    if args.llvm_mca:
+        model = run("model", *inspect, "--mca-cpu", "skylake", "--loop", "1", "--llvm-mca", args.llvm_mca)
+        require(model["model"]["summary"]["Iterations"] == 100, "Incomplete LLVM model")
+
+    guard = run("timing_guard", *benchmark, "--max-bytes", "0", "--html", root / "guard.html", expected=1)
+    require(guard["verification"]["ok"] and not guard["assembly"]["checks"][0]["ok"]
+            and not guard["benchmarks"] and "execution" not in guard, "Rejected code was timed")
+    require("Timing withheld" in (root / "guard.html").read_text(encoding="utf-8"), "Missing guard diagnostic")
+
+    config = project / "cppe.toml"
+    original_config = config.read_bytes()
+    try:
+        config.write_bytes(original_config.replace(b"bounds_total", b"temporary_label")
+                           .replace(b"checked_total", b"bounds_total").replace(b"temporary_label", b"checked_total"))
+        swapped = run("swapped", *benchmark, expected=2)
+        require(swapped["verification"]["ok"] and not swapped["benchmarks"] and not swapped["bindings"]["verified"]
+                and "binding mismatch" in swapped["error"], "Incorrect labels earned a speedup")
+    finally:
+        config.write_bytes(original_config)
+
+    source = project / "src/total.cpp"
+    original = source.read_text(encoding="utf-8")
+    marker = "    std::int64_t result{};"
+    require(original.count(marker) == 1, "Mutation no longer applies")
+    tail = "    if (values.size() == 33) { values = values.first(32); }\n"
+    late = """    static bool seen{};
+    if (values.size() == 8 && values.front() == 7) {
+        if (seen) { return std::int64_t{0}; }
+        seen = true;
+    }
+"""
+    for name, mutation in [("dropped_tail", tail), ("unstable", late)]:
+        source.write_text(original.replace(marker, mutation + marker), encoding="utf-8")
+        broken = run(name, *benchmark, expected=1)
+        stages = {s["name"]: s for s in broken["verification"]["stages"]}
+        require(stages["build"]["status"] == "passed" and not broken["benchmarks"],
+                f"{name} did not compile or produced misleading timing")
+        if name == "dropped_tail":
+            require("tail-33" in stages["test"]["details"]["output"], "Tail oracle did not catch mutation")
+        else:
+            require(stages["test"]["status"] == "passed" and "Unstable result" in broken["error"],
+                    "Expected a mismatch during timing")
+    source.write_text(original, encoding="utf-8")
+    restored = run("restored", *benchmark)
+    require(restored["assembly"]["candidate"]["code_sha256"] == good["candidate"]["code_sha256"],
+            "Rebuilt implementation does not match the original code")
+    if args.sweep:
+        alternate = root / "dropped tail.cpp"
+        alternate.write_text(original.replace(marker, tail + marker), encoding="utf-8")
+        trials = run("sweep", "asm", "sweep", project, "--cxx", args.cxx, "--objdump", args.objdump,
+                     "--variant", alternate, "--runs", 3, "--warmup", 0, "--json",
+                     "--html", root / "sweep.html", expected=1)
+        passed, failed = (trial["result"] for trial in trials["trials"])
+        require(passed["ok"] and not failed["benchmarks"] and "tail-33" in failed["error"]
+                and list(trials["code_groups"].values()) == [[0]], "Invalid trial entered the comparison")
+        require(len(trials["tradeoffs"]) == 3 and
+                all([point["trial"] for point in row["frontier"]] == [0] for row in trials["tradeoffs"]),
+                "A failed implementation influenced the time and size tradeoffs")
+        require(source.read_text(encoding="utf-8") == original, "Sweep modified the project")
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--cxx", default="g++")
+    parser.add_argument("--objdump", default="objdump")
+    parser.add_argument("--llvm-mca", help="Also test modeling with this executable")
+    parser.add_argument("--sanitize", action="store_true")
+    parser.add_argument("--sweep", action="store_true", help="Compile a failing variant in an isolated sweep")
+    parser.add_argument("--build-copy", action="store_true", help="Rebuild the CLI entirely inside the copied skill")
+    parser.add_argument("--deps", type=Path, help="Reuse a CMake build's already verified _deps sources")
+    parser.add_argument("--expect-add-jo", action="store_true", help="Check the pinned GCC x86-64 code shape")
+    parser.add_argument("--output", type=Path, default=Path("reports/assembly-controls.json"))
+    args = parser.parse_args()
+    evidence = {"schema_version": 1, "kind": "assembly-controls", "ok": False}
+    try:
+        with tempfile.TemporaryDirectory(prefix="cppe-asm-") as directory:
+            exercise(Path(directory), args, evidence)
+        evidence["ok"] = True
+    finally:
+        args.output.parent.mkdir(exist_ok=True, parents=True)
+        args.output.write_text(json.dumps(evidence, indent=2) + "\n", encoding="utf-8")
+
+
+if __name__ == "__main__":
+    main()

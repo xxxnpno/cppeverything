@@ -2,12 +2,10 @@
 import argparse
 import json
 from pathlib import Path
-import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "skills/cpp26/scripts"))
-from cppe_core.evaluation import prepare, evaluate
+from native_cli import prepare, evaluate
 
 
 def selection_controls(base, compiler, sanitize):

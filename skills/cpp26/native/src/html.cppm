@@ -1,0 +1,421 @@
+export module cppe.html;
+import std;
+import cppe.common;
+
+namespace cppe::html {
+export auto escape(std::string_view text) -> std::string {
+    std::string result;
+    result.reserve(text.size());
+    for (const auto c : text) {
+        switch (c) {
+        case '&':
+            result += "&amp;";
+            break;
+        case '<':
+            result += "&lt;";
+            break;
+        case '>':
+            result += "&gt;";
+            break;
+        case '"':
+            result += "&quot;";
+            break;
+        case '\'':
+            result += "&#39;";
+            break;
+        default:
+            result += c;
+        }
+    }
+    return result;
+}
+auto number(double value, int digits = 2) -> std::string {
+    std::array<char, 96> buffer;
+    const auto [end, error] =
+        std::to_chars(buffer.data(), buffer.data() + buffer.size(), value, std::chars_format::fixed, digits);
+    if (error != std::errc{}) {
+        throw std::invalid_argument("Out-of-range measurement");
+    }
+    return std::string(buffer.data(), end);
+}
+auto name(const Json& code) -> std::string {
+    auto text = code.at("symbol").get<std::string>();
+    text = text.substr(0, text.find('('));
+    return escape(text.substr(0, text.find('@')));
+}
+auto field(const Json& object, std::string_view key) -> std::string {
+    return escape(object.at(key).get<std::string>());
+}
+auto numeric(const Json& object, std::string_view key) -> std::string {
+    if (!object.at(key).is_number()) {
+        throw std::invalid_argument("Expected numeric report field");
+    }
+    return object.at(key).dump();
+}
+
+auto metrics(const Json& report) -> std::string {
+    const auto& current = report.at("candidate").at("metrics");
+    std::string html = "<section><h2>Machine code</h2><p class=note>Static counts for the selected symbols. "
+                       "A smaller function can still take longer.</p><div class=metrics>";
+    for (const auto& [key, title] : std::array<std::pair<std::string_view, std::string_view>, 4>{
+             {{"bytes", "Code bytes"},
+              {"instructions", "Instructions"},
+              {"conditional_branches", "Conditional branches"},
+              {"calls", "Calls"}}}) {
+        html += "<div class=box><div class=label>" + std::string(title) + "</div><div class=metric>";
+        if (const auto baseline = report.find("baseline")) {
+            html += "<span>" + numeric(baseline->at("metrics"), key) + " →</span>";
+        }
+        html += numeric(current, key) + "</div></div>";
+    }
+    html += "</div>";
+    for (const auto& check : report.at("checks").as_array()) {
+        html += check.at("ok").get<bool>() ? "<span class=\"capsule pass\">PASS · "
+                                           : "<span class=\"capsule fail\">FAIL · ";
+        if (check.contains("metric")) {
+            html += field(check, "metric") + " ≤ " + numeric(check, "limit");
+        } else {
+            html +=
+                field(check, "rule") + " " + field(check, "mnemonic") + " (" + numeric(check, "count") + ")";
+        }
+        html += "</span>";
+    }
+    if (const auto model = report.find("model")) {
+        html += "<div class=box><h3>LLVM scheduling estimate · " + field(*model, "cpu") + "</h3><p>Loop " +
+                numeric(*model, "loop") + " · " + numeric(model->at("summary"), "BlockRThroughput") +
+                " cycles per iteration (reciprocal throughput)</p><p class=note>" + field(*model, "scope") +
+                "</p></div>";
+    }
+    return html + "</section>";
+}
+
+auto changes(const Json& report, bool candidate) -> std::set<std::size_t> {
+    std::set<std::size_t> result;
+    if (!report.contains("comparison")) {
+        return result;
+    }
+    const auto diff = report.at("comparison").at("diff").get<Strings>();
+    std::size_t index{};
+    for (std::size_t i = 3; i < diff.size(); ++i) {
+        if (diff[i].starts_with(' ')) {
+            ++index;
+        } else if (diff[i].starts_with(candidate ? '+' : '-')) {
+            result.insert(index++);
+        }
+    }
+    return result;
+}
+
+auto listing(const Json& code, const std::string& id, const std::set<std::size_t>& changed, bool candidate)
+    -> std::string {
+    const auto digest = code.at("code_sha256").get<std::string>();
+    std::string html = "<div class=\"box listing\"><div class=caption><div class=label>";
+    html += candidate ? "B · Candidate" : "A · Baseline";
+    html += "</div><h3>" + name(code) + "</h3><small title=\"" + escape(digest) + "\">SHA-256 · " +
+            escape(digest.substr(0, 16)) + "</small></div><div class=lines tabindex=0>";
+    const auto& rows = code.at("instructions").as_array();
+    std::set<std::int64_t> offsets;
+    for (const auto& item : rows) {
+        offsets.insert(item.at("offset").get<std::int64_t>());
+    }
+    for (std::size_t index{}; index < rows.size(); ++index) {
+        const auto& item = rows[index];
+        const auto offset = item.at("offset").get<std::uint64_t>();
+        const auto target = item.value<std::int64_t>("target_offset", -1);
+        html += "<div class=\"insn";
+        if (changed.contains(index)) {
+            html += candidate ? " added" : " removed";
+        }
+        if (item.at("kind").get<std::string>() == "conditional") {
+            html += " branch";
+        }
+        html += "\" id=\"" + id + std::to_string(offset) + "\" title=\"" + field(item, "bytes") +
+                "\"><span>+0x" + hex(offset, 2) + "</span><b>";
+        const auto text = field(item, "display");
+        html += offsets.contains(target) ? "<a href=\"#" + id + std::to_string(target) + "\">" + text + "</a>"
+                                         : text;
+        html += "</b></div>";
+    }
+    return html + "</div></div>";
+}
+
+auto instructions(const Json& report, const std::string& id) -> std::string {
+    const bool paired = report.contains("baseline");
+    std::string html = "<section><h2>Instruction listing</h2><p class=note>Follow underlined branches to "
+                       "their targets. Hover over an instruction for its bytes.</p>";
+    if (paired) {
+        html += "<p class=note><span class=\"key removed\">Baseline only</span> <span class=\"key "
+                "added\">Candidate only</span> · Local branch destinations use relative offsets.</p><div "
+                "class=pair>";
+        html += listing(report.at("baseline"), id + "a", changes(report, false), false);
+    } else {
+        html += "<div class=\"pair single\">";
+    }
+    html += listing(report.at("candidate"), id + "b", changes(report, true), true) + "</div>";
+    html += "<details class=panel><summary>Full symbols and code fingerprints</summary>";
+    for (const auto side : {"baseline", "candidate"}) {
+        if (const auto code = report.find(side)) {
+            html += "<p><code>" + field(*code, "symbol") + "</code></p><p><code>" +
+                    field(*code, "code_sha256") + "</code></p><p class=note>" +
+                    numeric(*code, "trailing_nop_bytes") + " trailing alignment bytes excluded</p>";
+        }
+    }
+    return html + "</details></section>";
+}
+
+auto sample_table(const Json& row, bool process) -> std::string {
+    std::string html = "<details class=samples><summary>Paired samples</summary><p class=note>";
+    html += process ? "Process time in milliseconds." : "Batch time in nanoseconds.";
+    html += " Warmups excluded.</p><div class=scroll tabindex=0><table><thead><tr>"
+            "<th>Order</th><th>A</th><th>B</th><th>A/B</th></tr></thead><tbody>";
+    const auto sample = [&](std::string_view order, const Json& a, const Json& b) {
+        const auto display = [process](const Json& value) {
+            return process ? number(value.get<double>() * 1000, 3) : value.dump();
+        };
+        html += "<tr><td>" + escape(order) + "</td><td>" + display(a) + "</td><td>" + display(b) +
+                "</td><td>" + number(a.get<double>() / b.get<double>()) + "×</td></tr>";
+    };
+    if (process) {
+        const auto& a = row.at("reference").at("samples_seconds").as_array();
+        const auto& b = row.at("candidate").at("samples_seconds").as_array();
+        for (std::size_t i{}; i < a.size(); ++i) {
+            sample(i % 2 ? "BA" : "AB", a[i], b.at(i));
+        }
+    } else {
+        for (const auto& pair : row.at("samples").as_array()) {
+            sample(pair.at("order").get<std::string>(), pair.at("baseline_ns"), pair.at("candidate_ns"));
+        }
+    }
+    const auto& order = row.at("median_ratio_by_order");
+    return html + "</tbody></table></div><p>Median by order · AB " + number(order.at("AB").get<double>()) +
+           "× · BA " + number(order.at("BA").get<double>()) + "×</p></details>";
+}
+
+auto timings(const Json& report) -> std::string {
+    const bool process = report.at("kind").get<std::string>() == "port-benchmark";
+    const auto& schedule = process ? report.at("schedule") : report;
+    const auto unit = process ? " ms" : " ns";
+    const auto scale = process ? 1000. : 1.;
+    const auto center_key = process ? "median_seconds" : "median_ns_per_call";
+    const auto mad_key = process ? "mad_seconds" : "mad_ns_per_call";
+    std::string html =
+        process ? "<section><h2>End-to-end process time</h2>" : "<section><h2>Time per call</h2>";
+    html += "<p class=note>Bars show medians, scaled within each workload. The ratio is the median of paired "
+            "A/B times. "
+            "Above 1× favors B.</p><div class=grid>";
+    for (const auto& row : report.at("benchmarks").as_array()) {
+        const auto ratio = row.at("median_paired_ratio").get<double>();
+        const auto& a = row.at(process ? "reference" : "baseline");
+        const auto& b = row.at("candidate");
+        html += "<div class=box><div class=row><h3>" + field(row, "id") + "</h3><span class=\"number";
+        if (ratio < 1) {
+            html += " slower";
+        }
+        html += "\">" + number(ratio) + "×</span></div><p class=note>";
+        if (process) {
+            html += "Includes startup, pipe I/O and capture";
+        } else {
+            html += numeric(row, "elements") + " elements · " + numeric(row, "calls") + " calls per batch";
+        }
+        html += "</p>";
+        const auto maximum = std::max(a.at(center_key).get<double>(), b.at(center_key).get<double>());
+        for (const bool candidate : {false, true}) {
+            const auto center = (candidate ? b : a).at(center_key).get<double>();
+            html += "<div class=row><span>";
+            html += candidate ? "B · Candidate" : "A · Baseline";
+            html += "</span><strong>" + number(center * scale) + unit +
+                    "</strong></div><div class=track><div class=\"bar";
+            if (candidate) {
+                html += " b";
+            }
+            html += "\" style=\"width:" + number(100 * center / maximum) + "%\"></div></div>";
+        }
+        html += "<p>B faster in <strong>" + numeric(row, "candidate_faster_pairs") + " of " +
+                numeric(schedule, "runs") +
+                "</strong> pairs</p><p class=note>Median absolute deviation · A " +
+                number(a.at(mad_key).get<double>() * scale) + unit + " · B " +
+                number(b.at(mad_key).get<double>() * scale) + unit + "</p>" + sample_table(row, process) +
+                "</div>";
+    }
+    return html + "</div><p class=note>" + field(report, "scope") + "</p></section>";
+}
+
+auto port_results(const Json& report) -> std::string {
+    std::string html;
+    if (!report.at("artifacts_unchanged").get<bool>()) {
+        html += "<div class=error>One or more artifacts changed or could not be verified.</div>";
+    }
+    if (report.at("kind").get<std::string>() == "port-benchmark") {
+        if (report.at("ok").get<bool>()) {
+            html += timings(report);
+        } else {
+            html += "<div class=error>Timing withheld. Review the failed comparison and JSON evidence.</div>";
+        }
+    }
+    html += "<section><h2>Behavior checks</h2><p class=note>Exit status and exact output bytes before "
+            "measurement.</p>"
+            "<div class=scroll tabindex=0><table><thead><tr><th>Case</th><th>Result</th><th>Stdin bytes</th>"
+            "<th>Differences</th></tr></thead><tbody>";
+    for (const auto& row : report.at("cases").as_array()) {
+        const auto differences = join(row.at("differences").get<Strings>(), ", ");
+        html += "<tr><td>" + field(row, "id") + "</td><td>" + field(row, "status") + "</td><td>" +
+                numeric(row.at("stdin"), "bytes") + "</td><td>" +
+                (differences.empty() ? "—" : escape(differences)) + "</td></tr>";
+    }
+    return html + "</tbody></table></div><p class=note>Manifest SHA-256 · <code>" +
+           field(report, "manifest_sha256") + "</code></p></section>";
+}
+
+auto timing_context(const Json& report) -> std::string {
+    const auto& compiler = report.at("verification").at("capabilities");
+    return field(report, "system") + " · " + field(report, "machine") + " · GCC " +
+           field(compiler, "version") + " · Release · " + numeric(report, "cases") + " cases checked · " +
+           numeric(report, "runs") + " pairs per workload · " + numeric(report, "warmup") +
+           (report.at("warmup").get<int>() == 1 ? " warmup pair" : " warmup pairs");
+}
+
+auto summary(const Json& report, const std::string& id) -> std::string {
+    if (!report.at("ok").get<bool>()) {
+        auto message = "<div class=error>" + field(report, "error") + "</div>";
+        if (const auto code = report.find("assembly")) {
+            message += metrics(*code) + instructions(*code, id);
+        }
+        return message;
+    }
+    const auto& code = report.at("assembly");
+    return metrics(code) + timings(report) + instructions(code, id);
+}
+
+auto sweep(const Json& report) -> std::string {
+    const auto& trials = report.at("trials").as_array();
+    std::string html;
+    if (!report.at("tradeoffs").empty()) {
+        html += "<section><h2>Size and time tradeoffs</h2><p class=note>Each row is a passing build. No "
+                "other build improves its size or median time without making the other worse. "
+                "MAD is the median absolute deviation. Repeat close results before choosing.</p>"
+                "<div class=scroll "
+                "tabindex=0><table><thead><tr><th>Workload</th><th>Build</th><th>Bytes</th><th>Median "
+                "ns/call</th><th>MAD ns</th></tr></thead><tbody>";
+        for (const auto& row : report.at("tradeoffs").as_array()) {
+            for (const auto& point : row.at("frontier").as_array()) {
+                const auto index = point.at("trial").get<std::size_t>();
+                const auto& trial = trials.at(index);
+                html +=
+                    "<tr><td>" + field(row, "id") + "</td><td><a href=\"#build" + std::to_string(index) +
+                    "\">" +
+                    escape(path_text(path_from(trial.at("implementation").get<std::string>()).filename())) +
+                    " · " + field(trial, "profile") + "</a></td><td>" + numeric(point, "bytes") +
+                    "</td><td>" + number(point.at("median_ns_per_call").get<double>()) + "</td><td>" +
+                    number(point.at("mad_ns_per_call").get<double>()) + "</td></tr>";
+            }
+        }
+        html += "</tbody></table></div></section>";
+    }
+    html += "<section><h2>Candidate measurements</h2><p class=note>Median nanoseconds per call. Matching "
+            "hashes indicate identical function bytes.</p>";
+    auto headings = Strings{"Implementation", "Profile", "Bytes", "SHA-256"};
+    for (const auto& trial : trials) {
+        const auto& result = trial.at("result");
+        if (!result.at("ok").get<bool>()) {
+            continue;
+        }
+        for (const auto& row : result.at("benchmarks").as_array()) {
+            headings.push_back(field(row, "id"));
+        }
+        break;
+    }
+    html += "<div class=scroll tabindex=0><table><thead><tr>";
+    for (const auto& label : headings) {
+        html += "<th>" + label + "</th>";
+    }
+    html += "</tr></thead><tbody>";
+    std::string panels;
+    std::size_t index{};
+    for (const auto& trial : trials) {
+        const auto label =
+            escape(path_text(path_from(trial.at("implementation").get<std::string>()).filename()));
+        const auto profile = field(trial, "profile");
+        const auto& result = trial.at("result");
+        html += "<tr><td>" + label + "</td><td>" + profile + "</td>";
+        if (result.at("ok").get<bool>()) {
+            const auto& code = result.at("assembly").at("candidate");
+            html += "<td>" + numeric(code.at("metrics"), "bytes") + "</td><td><code>" +
+                    field(code, "code_sha256").substr(0, 12) + "</code></td>";
+            for (const auto& row : result.at("benchmarks").as_array()) {
+                html += "<td>" + number(row.at("candidate").at("median_ns_per_call").get<double>()) + "</td>";
+            }
+        } else {
+            html += "<td colspan=\"" + std::to_string(headings.size() - 2) + "\">" + field(result, "status") +
+                    "</td>";
+        }
+        html += "</tr>";
+        panels += "<details class=panel id=build" + std::to_string(index) + "><summary>" + label + " · " +
+                  profile + " · " + field(result, "status") + "</summary>";
+        if (result.at("ok").get<bool>()) {
+            panels += "<p class=note>" + timing_context(result) + "</p>";
+        }
+        panels += summary(result, "trial" + std::to_string(++index)) + "</details>";
+    }
+    return html + "</tbody></table></div><p class=note>" + field(report, "scope") +
+           "</p></section><h2>Individual builds</h2>" + panels;
+}
+
+export auto render(const Context& context, const Json& report) -> std::string {
+    const auto kind = report.at("kind").get<std::string>();
+    const bool success = report.at("ok").get<bool>();
+    std::string title, subtitle, contents;
+    const bool port = kind == "port-benchmark" || kind == "port-check";
+    if (port) {
+        title = field(report, "name");
+        const auto& system = report.at("environment");
+        subtitle = field(system, "platform") + " · " + field(system, "machine") + " · " +
+                   std::to_string(report.at("cases").size()) + " behavior checks";
+        if (const auto schedule = report.find("schedule")) {
+            subtitle += " · " + numeric(*schedule, "runs") + " pairs per workload · " +
+                        numeric(*schedule, "warmup") + " warmup pairs";
+        }
+        contents = port_results(report);
+    } else if (kind == "assembly-sweep") {
+        title = "Optimization sweep";
+        subtitle = std::to_string(report.at("trials").size()) + " trials · " +
+                   std::to_string(report.at("code_groups").size()) + " distinct passing code hashes";
+        contents = sweep(report);
+    } else if (kind == "kernel-benchmark") {
+        title = "Kernel comparison";
+        if (success) {
+            const auto& code = report.at("assembly");
+            title = name(code.at("baseline")) + " → " + name(code.at("candidate"));
+            subtitle = timing_context(report);
+        } else {
+            subtitle = "Timing withheld";
+        }
+        contents = summary(report, "kernel");
+    } else {
+        const auto& candidate = report.at("candidate");
+        if (const auto before = report.find("baseline"); before && name(*before) != name(candidate)) {
+            title = name(*before) + " → ";
+        }
+        title += name(candidate);
+        subtitle =
+            field(candidate.at("artifact"), "version") + " · " + field(candidate.at("artifact"), "format");
+        contents = metrics(report) + instructions(report, "function");
+    }
+    const auto css = read_text(context.skill / "assets/assembly/assembly.css");
+    const std::string status =
+        success ? "<span class=tag>Passed</span>"
+                : "<span class=\"tag fail\">" + escape(report.value("status", "Check failed")) + "</span>";
+    const std::string section = port ? "process comparison" : "x86-64";
+    return "<!doctype html><html lang=en><head><meta charset=utf-8>"
+           "<meta name=viewport content=\"width=device-width, initial-scale=1\">"
+           "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src "
+           "'unsafe-inline'; base-uri 'none'; form-action 'none'\">"
+           "<title>" +
+           title + " · cppeverything</title><style>" + css +
+           "</style></head>"
+           "<body><header><div class=wrap><div class=brand><span>cppeverything &nbsp; / &nbsp; " +
+           section + "</span>" + status + "</div><h1>" + title + "</h1><p>" + subtitle +
+           "</p></div></header><main>" + contents + "<footer class=note>cppeverything · " +
+           field(report, "timestamp_utc") +
+           " · Generated locally. Recheck on the deployment CPU.</footer></main></body></html>\n";
+}
+}

@@ -1,0 +1,216 @@
+import std;
+import cppe.common;
+import cppe.assembly;
+import cppe.mca;
+import cppe.benchmark;
+import cppe.sweep;
+import cppe.html;
+
+namespace {
+using cppe::Json;
+namespace assembly = cppe::assembly;
+namespace bench = cppe::bench;
+
+auto require(bool condition, std::string_view message) -> void {
+    if (!condition) {
+        throw std::runtime_error(std::string(message));
+    }
+}
+auto rejects(std::function_ref<void()> action, std::string_view message) -> void {
+    try {
+        action();
+    } catch (const std::exception&) {
+        return;
+    }
+    throw std::runtime_error(std::string(message));
+}
+
+constexpr std::string_view elf = R"(sample:     file format elf64-x86-64
+SYMBOL TABLE:
+0000000000000000 l    df *ABS* 0000000000000000 main.cpp
+0000000000401710 g     F .text 0000000000000008 total
+0000000000401720 l     F .text 000000000000001e .hidden app::total@app.part(std::span<long const, 8ul>)
+0000000000000000 g     O .data 0000000000000008 data
+)";
+constexpr std::string_view pe = R"(sample.exe:     file format pei-x86-64
+[  1](sec  1)(fl 0x00)(ty   20)(scl   2) (nx 1) 0x0000000000000ed0 total
+[  2](sec  1)(fl 0x00)(ty    0)(scl   3) (nx 1) 0x0000000000000000 .text
+[  3](sec  0)(fl 0x00)(ty   20)(scl   2) (nx 1) 0x0000000000000000 external
+)";
+constexpr std::string_view body = R"(Disassembly of section .text:
+
+0000000000401710 <total>:
+  401710: 48 03 07         add    rax,QWORD PTR [rdi]
+  401713: 70 02            jo     401717 <total+0x7>
+  401715: 75 f9            jne    401710 <total>
+  401717: c3               ret
+)";
+constexpr std::string_view tail =
+    R"(  401718: 66 66 2e 0f 1f 84 00 00 00 00 00  data16 cs nop WORD PTR [rax+rax*1+0x0]
+  401723: 90                  nop
+
+0000000000401724 <external>:
+  401724: ff d0               call rax
+)";
+
+auto symbols() -> void {
+    const auto table = assembly::symbol_table(elf);
+    require(table.symbols.size() == 2, "ELF function types");
+    require(assembly::resolve_symbol(table, "total").size == 8, "Exact name before substring");
+    require(assembly::resolve_symbol(table, "app.part").name.starts_with("app::"), "Hidden demangled name");
+    for (const auto query : {"", "otal", "not_found"}) {
+        rejects([&] { assembly::resolve_symbol(table, query); }, "Reject ambiguous, empty or missing query");
+    }
+    const auto coff = assembly::symbol_table(pe);
+    require(coff.symbols.size() == 1 && coff.symbols.front().name == "total" && !coff.symbols.front().size,
+            "COFF definition without inferred size");
+    for (const auto& text : cppe::Strings{
+             "", std::string(pe) + std::string(elf), "In archive example.a:\n" + std::string(elf),
+             "a: file format elf64-x86-64\n", cppe::replace_all(std::string(elf), "x86-64", "aarch64")}) {
+        rejects([&] { assembly::symbol_table(text); },
+                "Reject archives, stripped files and unsupported formats");
+    }
+}
+
+auto instructions() -> void {
+    const assembly::Symbol total{"total", 8};
+    const auto code = assembly::decode(body, total);
+    const auto padded = assembly::decode(std::string(body) + std::string(tail), {"total", 0});
+    require(
+        padded.at("metrics") ==
+            Json{{"instructions", 4}, {"bytes", 8}, {"calls", 0}, {"conditional_branches", 2}, {"jumps", 0}},
+        "Metrics exclude trailing COFF alignment");
+    require(padded.at("trailing_nop_bytes").get<int>() == 12 &&
+                padded.at("code_sha256") == code.at("code_sha256"),
+            "Padding separated from exact byte fingerprint");
+    require(code.at("back_edges") == Json::array({Json{{"start", 0}, {"end", 5}}}),
+            "Only backward branches form edges");
+    const auto relocated = assembly::decode(cppe::replace_all(std::string(body), "4017", "4057"), total);
+    const auto comparison = assembly::compare(code, relocated);
+    require(comparison.at("diff").empty() && comparison.at("identical_bytes").get<bool>(),
+            "Relative local targets ignore load address");
+    const auto checks = assembly::check_code(code, {{"add"},
+                                                    {"call"},
+                                                    {"add,jo", "add,jne", "jo,add", "jo,jne,ret"},
+                                                    {{"bytes", 8}, {"conditional_branches", 1}}});
+    const std::array expected{true, true, true, false, false, true, true, false};
+    require(checks.size() == expected.size(), "All code guards evaluated");
+    for (std::size_t i{}; i < expected.size(); ++i) {
+        require(checks[i].at("ok").get<bool>() == expected[i], "Code guard result");
+    }
+    for (const auto& value : std::array<assembly::Checks, 4>{{{{"call.*"}, {}, {}, {}},
+                                                              {{}, {}, {"jo"}, {}},
+                                                              {{}, {}, {"add,"}, {}},
+                                                              {{}, {}, {}, {{"bytes", -1}}}}}) {
+        rejects([&] { assembly::check_code(code, value); }, "Reject malformed guard");
+    }
+    for (const auto& invalid :
+         cppe::Strings{cppe::replace_all(std::string(body), "401713:", "401714:"),
+                       cppe::replace_all(std::string(body), "add ", "(bad) "),
+                       cppe::replace_all(std::string(body), "ret", ".byte 0xc3"),
+                       cppe::replace_all(std::string(body), "48 03 07", "48 03"),
+                       cppe::replace_all(std::string(body), "ret", "data16"), "0 <total>:\n 0: c3 ret\n"}) {
+        rejects([&] { assembly::decode(invalid, total); }, "Reject partial or undecoded instructions");
+    }
+    const auto prefixed = assembly::decode(R"(00000000 <total>:
+   0: 90                 nop
+   1: ff 10              call QWORD PTR [rax] # 123 <idiv>
+   3: f3 48 ab           rep stos QWORD PTR es:[rdi],rax
+   6: 90                 nop
+   7: c3                 ret
+)",
+                                           total);
+    require(prefixed.at("mnemonics") == Json{{"nop", 2}, {"call", 1}, {"stos", 1}, {"ret", 1}},
+            "Comments and prefixes cannot forge guards");
+    const auto targeted = cppe::replace_all(std::string(body), "401717 <", "401718 <") + std::string(tail);
+    require(assembly::decode(targeted, {"total", 0}).at("trailing_nop_bytes").get<int>() == 0,
+            "Referenced NOPs remain code");
+    const auto [source, count] = assembly::loop_source(code, 1);
+    require(count == 3 && source.contains("jo .Lexit") && source.contains("jne .Lrepeat") &&
+                !source.contains("total"),
+            "Only selected fall-through path reaches llvm-mca");
+    rejects([&] { assembly::loop_source(code, 0); }, "Reject invalid loop number");
+    auto internal = code;
+    internal["instructions"][1]["target_offset"] = 3;
+    rejects([&] { assembly::loop_source(internal, 1); }, "Reject internal control flow");
+    require(cppe::html::escape("<b>&\"'") == "&lt;b&gt;&amp;&quot;&#39;",
+            "Escape strings from disassembly and project data");
+}
+
+auto tradeoffs() -> void {
+    Json trials = Json::array();
+    const auto add = [&](int bytes, int short_time, int long_time) {
+        Json result = Json::object();
+        result["ok"] = true;
+        result["assembly"]["candidate"]["metrics"]["bytes"] = bytes;
+        result["benchmarks"] = Json::array();
+        for (const auto& [id, time] :
+             std::array<std::pair<std::string_view, int>, 2>{{{"a", short_time}, {"b", long_time}}}) {
+            result["benchmarks"].push_back(
+                Json{{"id", id}, {"candidate", Json{{"median_ns_per_call", time}, {"mad_ns_per_call", 0}}}});
+        }
+        trials.push_back(Json{{"result", std::move(result)}});
+    };
+    trials.push_back(Json{{"result", Json{{"ok", false}}}});
+    require(bench::tradeoffs(trials).empty(), "Failed trials are never recommendations");
+    add(80, 8, 10);
+    add(40, 9, 10);
+    add(80, 9, 12);
+    add(40, 9, 8);
+    add(90, 8, 11);
+    const auto rows = bench::tradeoffs(trials);
+    const auto& a = rows[std::size_t{0}].at("frontier").as_array();
+    const auto& b = rows[std::size_t{1}].at("frontier").as_array();
+    require(a.size() == 3 && a[0].at("trial") == Json(2) && a[1].at("trial") == Json(4) &&
+                a[2].at("trial") == Json(1),
+            "Order by bytes, keep ties, discard strictly worse builds");
+    require(b.size() == 1 && b.front().at("trial") == Json(4), "Workloads have independent tradeoffs");
+}
+
+auto timings() -> void {
+    const bench::Plan plan{5, {{"small", 2, 4}}};
+    const std::string text = "binding 99 100\nchecked 5\nsmall warmup 0 AB 10000 50000\n"
+                             "small sample 0 AB 10 5\nsmall sample 1 BA 18 6\nsmall sample 2 AB 20 40\n";
+    const auto data = bench::measurements(text, plan, 3, 1, "binding 99 100");
+    const auto& row = data[std::size_t{}];
+    require(row.at("baseline").at("median_ns_per_call").get<double>() == 9.0 &&
+                row.at("candidate").at("mad_ns_per_call").get<double>() == 0.5,
+            "Batch statistics exclude warmup");
+    require(row.at("median_paired_ratio").get<double>() == 2 &&
+                row.at("candidate_faster_pairs").get<int>() == 2,
+            "Ratio of each paired observation before median");
+    for (const auto& bad : cppe::Strings{
+             text + "trailing\n", text.substr(0, text.size() - 5),
+             cppe::replace_all(text, "99 100", "100 99"), cppe::replace_all(text, "checked 5", "checked 4"),
+             cppe::replace_all(text, "1 BA", "1 AB"), cppe::replace_all(text, "10 5", "10 0"),
+             cppe::replace_all(text, "20 40", "20 -1")}) {
+        rejects([&] { bench::measurements(bad, plan, 3, 1, "binding 99 100"); },
+                "Reject forged or incomplete samples");
+    }
+    cppe::TemporaryDirectory temporary("cppe-control-");
+    const auto file = temporary.path() / "samples";
+    cppe::create_report(file, "small 2 0 0\n");
+    rejects([&] { cppe::create_report(file, "clobber"); }, "Exclusive report creation");
+    require(bench::read_plan(file).timed.size() == 1, "Report contents unchanged");
+    for (const auto invalid :
+         {"", "x 0 0 0\n", "a 1 0 0\na 1 0 0\n", "a 2 1000001 0\n", "x -1 0 0\n", "bad! 2 0 0\n"}) {
+        cppe::write_bytes(file, invalid);
+        rejects([&] { bench::read_plan(file); }, "Reject invalid workload");
+    }
+    Json stage{{"name", "test"}, {"details", Json{{"output", "Failed 4\nCandidate mismatch on tail-33\n"}}}};
+    require(bench::diagnostic(stage) == "Candidate mismatch on tail-33",
+            "Keep useful diagnostics from failed trials");
+}
+}
+
+auto main() -> int {
+    try {
+        symbols();
+        instructions();
+        timings();
+        tradeoffs();
+    } catch (const std::exception& error) {
+        std::cerr << error.what() << '\n';
+        return 1;
+    }
+}

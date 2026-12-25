@@ -7,11 +7,9 @@ import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "skills/cpp26/scripts"))
-from cppe_core.case_study import ledger_example
-from cppe_core.porting import run_port
+sys.path.insert(0, str(ROOT / "tests/oracle"))
+from native_cli import ledger_example, run_port, verify
 from cppe_core.process import run
-from cppe_core.verify import verify
 
 
 def exercise(project, compiler, sanitize):
