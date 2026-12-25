@@ -25,10 +25,37 @@ auto expected_sum(const Values& input) -> std::string {
     return std::to_string(std::bit_cast<Integer>(total));
 }
 
+// Reuse the starter's parser and scalar tail, including its error policy.
+// The alternatives live outside src/ so ordinary builds keep the compact loop.
+auto write_variants(const fs::path& root) -> void {
+    const auto source = read_text(root / "src/total.cpp");
+    constexpr std::string_view tail = "    for (const auto value : values) {";
+    const auto position = source.find(tail);
+    if (position == std::string::npos || position != source.rfind(tail)) {
+        throw std::logic_error("Expected one scalar loop in the checked sum starter");
+    }
+    constexpr std::string_view grouped = R"(    while (values.size() >= WIDTH) {
+        for (const auto value : values.first<WIDTH>()) {
+            if (::ckd_add(&result, result, value)) {
+                return std::unexpected(total_error::overflow);
+            }
+        }
+        values = values.subspan<WIDTH>();
+    }
+)";
+    for (const auto width : {4, 8}) {
+        auto variant = source;
+        const auto count = std::to_string(width);
+        variant.insert(position, replace_all(std::string(grouped), "WIDTH", count));
+        write_bytes(root / "variants" / ("group" + count + ".cpp"), variant);
+    }
+}
+
 export auto example(const Context& context, const fs::path& destination, std::string_view agent) -> Json {
     const auto root = resolved(destination);
     init_project(context, root, "hotpath", {"checked_add"});
     copy_tree(context.skill / "assets/benchmark", root);
+    write_variants(root);
     write_bytes(root / "CMakeLists.txt", read_text(root / "CMakeLists.txt") + "\ninclude(benchmark.cmake)\n");
     write_bytes(
         root / "cppe.toml",

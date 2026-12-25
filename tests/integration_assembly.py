@@ -99,6 +99,25 @@ def exercise(root: Path, args, evidence: dict) -> None:
     good = run("linked", *inspect, "--baseline-symbol", "bounds_total", *pinned)
     require(good["candidate"] == report["assembly"]["candidate"], "Measured and inspected code differ")
     require(good["comparison"]["diff"], "Missing before/after diff")
+    if args.expect_add_jo:
+        # On the pinned GCC build each instantiation has a direct call inside
+        # the repetition loop. Check the actual targets between clock reads.
+        targets = {int(good[key]["address"], 16) for key in ("baseline", "candidate")}
+        timed = set()
+        symbols = run("callers", "asm", "list", binary, "--filter", "::measure<", *flags)
+        for index, symbol in enumerate(symbols["symbols"]):
+            body = run(f"caller_{index}", "asm", "inspect", binary, "--symbol", symbol["name"], *flags)["candidate"]
+            calls = [op for op in body["instructions"] if op["kind"] == "call"]
+            clocks = [op["offset"] for op in calls if "steady_clock::now" in op["asm"]]
+            for call in calls:
+                if "target_offset" not in call:
+                    continue
+                address = int(body["address"], 16) + call["target_offset"]
+                if address in targets and len(clocks) == 2 and any(
+                        clocks[0] < edge["start"] <= call["offset"] <= edge["end"] < clocks[1]
+                        for edge in body["back_edges"]):
+                    timed.add(address)
+        require(timed == targets, "Expected real calls to both kernels inside the timed loops")
     duplicate = observe([*invocation, *map(str, inspect), "--html", str(html)], root, timeout=30)
     require(duplicate.returncode == 2 and html.read_text(encoding="utf-8") == page, "Clobbered a report")
     application = build / ("hotpath.exe" if os.name == "nt" else "hotpath")
@@ -158,14 +177,22 @@ def exercise(root: Path, args, evidence: dict) -> None:
     if args.sweep:
         alternate = root / "dropped tail.cpp"
         alternate.write_text(original.replace(marker, tail + marker), encoding="utf-8")
+        variants = [project / "variants" / f"group{width}.cpp" for width in (4, 8)]
+        for width, path in zip((4, 8), variants, strict=True):
+            require(f"values.first<{width}>()" in path.read_text(encoding="utf-8"),
+                    "Missing grouped implementation in the generated project")
         trials = run("sweep", "asm", "sweep", project, "--cxx", args.cxx, "--objdump", args.objdump,
+                     "--variant", variants[0], "--variant", variants[1],
                      "--variant", alternate, "--runs", 3, "--warmup", 0, "--json",
                      "--html", root / "sweep.html", expected=1)
-        passed, failed = (trial["result"] for trial in trials["trials"])
-        require(passed["ok"] and not failed["benchmarks"] and "tail-33" in failed["error"]
-                and list(trials["code_groups"].values()) == [[0]], "Invalid trial entered the comparison")
+        passed, group4, group8, failed = (trial["result"] for trial in trials["trials"])
+        require(all(result["ok"] for result in (passed, group4, group8))
+                and not failed["benchmarks"] and "tail-33" in failed["error"]
+                and sorted(i for group in trials["code_groups"].values() for i in group) == [0, 1, 2],
+                "Invalid trials must be excluded and every valid implementation measured")
         require(len(trials["tradeoffs"]) == 3 and
-                all([point["trial"] for point in row["frontier"]] == [0] for row in trials["tradeoffs"]),
+                all(row["frontier"] and all(point["trial"] in (0, 1, 2) for point in row["frontier"])
+                    for row in trials["tradeoffs"]),
                 "A failed implementation influenced the time and size tradeoffs")
         require(source.read_text(encoding="utf-8") == original, "Sweep modified the project")
 
@@ -176,7 +203,7 @@ def main():
     parser.add_argument("--objdump", default="objdump")
     parser.add_argument("--llvm-mca", help="Also test modeling with this executable")
     parser.add_argument("--sanitize", action="store_true")
-    parser.add_argument("--sweep", action="store_true", help="Compile a failing variant in an isolated sweep")
+    parser.add_argument("--sweep", action="store_true", help="Compile grouped and failing variants in isolation")
     parser.add_argument("--build-copy", action="store_true", help="Rebuild the CLI entirely inside the copied skill")
     parser.add_argument("--deps", type=Path, help="Reuse a CMake build's already verified _deps sources")
     parser.add_argument("--expect-add-jo", action="store_true", help="Check the pinned GCC x86-64 code shape")

@@ -110,7 +110,9 @@ jobs:
         run: python tests/integration_compiler.py --sanitize
       - name: Check linked code, kernel correctness and compiled negative controls
         if: matrix.image == 'gcc:16.2.0-trixie'
-        run: python tests/integration_assembly.py --sanitize --expect-add-jo --sweep
+        run: |
+          build/native/bin/cppe asm inspect build/native/bin/cppe --symbol 'cppe::word_byte@' --forbid call --max-branches 0 --output reports/lint-classifier.json
+          python tests/integration_assembly.py --sanitize --expect-add-jo --sweep
       - name: Independent evaluator positive and negative controls
         if: matrix.image == 'gcc:16.2.0-trixie'
         run: python tests/integration_evaluations.py --sanitize --output reports/evaluation-controls.json

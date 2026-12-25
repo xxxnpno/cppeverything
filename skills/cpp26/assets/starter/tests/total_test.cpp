@@ -28,6 +28,17 @@ auto main() -> int {
     }
     const std::array<std::int64_t, 4> endpoints{maximum, 0, minimum, 1};
     if (checked_total(endpoints).value_or(1) != 0) { return 10; }
+    // Cover every position in a group and the scalar tail of a longer array.
+    for (std::size_t offset = 1; offset <= 17; ++offset) {
+        for (const auto limit : {minimum, maximum}) {
+            std::array<std::int64_t, 19> input{};
+            input[0] = limit;
+            input[offset] = limit == maximum ? 1 : -1;
+            input[offset + 1] = -input[offset];
+            const auto result = checked_total(input);
+            if (result || result.error() != total_error::overflow) { return 11; }
+        }
+    }
     for (const auto text : {"", "1x", " 1", "+1", "--1"}) {
         const auto result = parse_number(text);
         if (result || result.error() != total_error::invalid_number) { return 5; }
