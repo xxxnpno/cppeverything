@@ -3,6 +3,9 @@ module;
 #include <cstdio>
 #include <fcntl.h>
 #include <io.h>
+// Keep GCC's SIMD declarations in the same C++ linkage as import std.
+// MinGW's winnt.h would otherwise introduce them inside extern "C".
+#include <x86intrin.h>
 #include <windows.h>
 #include <shellapi.h>
 
