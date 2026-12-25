@@ -79,10 +79,15 @@ For an end-to-end CLI comparison, `port bench` saves raw AB/BA samples and check
 every measured result. It includes startup and capture overhead; use an
 in-process benchmark when that is the product's relevant boundary.
 
+For machine code or a tight loop, use [assembly.md](assembly.md). Compare
+the production function and caller, then isolate the kernel if useful.
+Use a local build and a checked harness. Inspect compiler diagnostics and
+rerun the product workload before recommending the change.
+
 ## Report completion
 
 State the compiler/target and required features, what changed, which commands
 actually completed, and remaining unverified layers. Link `verification.json`
 and CTest's `ctest.xml` where useful. Skipped stages and unavailable facilities are
 visible evidence, not passing checks. To evaluate an agent-produced artifact, use
-the independent task grader described in the repository's `evals/README.md`.
+the [independent task grader](evaluation.md).

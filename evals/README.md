@@ -6,12 +6,12 @@ writes better C++ after installing this skill. No model quality score is claimed
 ## Executable artifact tasks
 
 ```sh
-python cppe.py eval list
-python cppe.py eval prepare checked_total ../baseline
-python cppe.py eval prepare checked_total ../with-skill --agent codex
+./build/native/bin/cppe eval list
+./build/native/bin/cppe eval prepare checked_total ../baseline
+./build/native/bin/cppe eval prepare checked_total ../with-skill --agent codex
 # Run the same agent/model against each TASK.md in a clean environment.
-python cppe.py eval grade checked_total ../baseline --json --output reports/baseline.json
-python cppe.py eval grade checked_total ../with-skill --json --output reports/with-skill.json
+./build/native/bin/cppe eval grade checked_total ../baseline --json --output reports/baseline.json
+./build/native/bin/cppe eval grade checked_total ../with-skill --json --output reports/with-skill.json
 ```
 
 `checked_total` freezes the module interface, checks parsing/error behavior,

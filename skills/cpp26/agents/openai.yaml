@@ -1,4 +1,4 @@
 interface:
   display_name: "CppEverything"
-  short_description: "C++26 ports, modules and executable evidence"
-  default_prompt: "Use $cpp26 to implement or review this C++26 project and verify its actual compiler capabilities."
+  short_description: "C++26 modules, ports, assembly and measured optimization"
+  default_prompt: "Use $cpp26 to optimize this C++ hot path, verify correctness and compare its Release assembly and timings."

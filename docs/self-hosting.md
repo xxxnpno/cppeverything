@@ -1,23 +1,50 @@
-# Porting cppeverything to C++26
+# Building cppeverything with its own tools
 
-The starting point is commit `4856f21d592b66b3da7c8dacfa649603298d98db`
-(v0.5.0). Its Python implementation is the independent migration oracle, not a
-runtime dependency of the native executable.
+The CLI in `skills/cpp26/native` implements `features`, `doctor`,
+`compare`, `init`, `install`, `lint`, `verify`, `port`, `eval` and `asm`.
+It runs without Python. Agent manifests, skill instructions and examples
+remain data files. The repository keeps the earlier Python implementation
+from [0.5.0](https://github.com/xxxnpno/cppeverything/tree/4856f21d592b66b3da7c8dacfa649603298d98db)
+under `tests/oracle` for differential tests. Test imports and recipe paths
+point at the current assets. No Python implementation ships in the skill.
 
-## Required end state
+## Reproduce the bootstrap
 
-- Every public CLI command runs natively: features, doctor, compare, init,
-  install, lint, verify, port example/check/bench and eval list/prepare/grade.
-- The implementation uses named C++26 modules and `import std`. OS APIs and
-  header-based parser libraries live behind explicitly listed boundaries.
-- Preserve configuration, JSON report schemas, status/exit distinctions,
-  exact binary process I/O, bounded execution, profile isolation, non-overwriting
-  generation/installation, artifact checks and independent grader ownership.
-- A copied `skills/cpp26` directory can build and run its own tools without a
-  sibling repository. No Python process implements native CLI commands.
-- Windows and Linux build/test the real executable; Linux also runs ASan/UBSan.
-  Python remains useful for independent differential tests, example originals
-  and Python library consumers.
+Use a fresh build directory per compiler and configuration. CMake bootstraps
+the first executable. That executable reads the repository's `cppe.toml`,
+checks the source policy and compiler features, builds a second copy, and runs
+its CTests. Then use that copy to inspect the linter or verify a fresh project.
+
+```sh
+cmake -S . -B build/native -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake --build build/native --parallel 2
+./build/native/bin/cppe verify . --build-dir build/self --build-type Release --timeout 900
+./build/self/bin/cppe lint . --strict
+./build/self/bin/cppe asm inspect ./build/self/bin/cppe --symbol 'cppe::word_byte@'
+python tests/integration_self_hosting.py --cli build/self/bin/cppe
+```
+
+On Windows include `.exe` in the inspected filename. The
+[assembly study](assembly-study.md) compares the original and revised scanner
+with `asm inspect` and uses `port bench` to measure the actual binaries.
+The CLI supplies the checks and measurements. The agent edits source and
+reviews the result. There is no unattended source-rewriting hook.
+
+## Verification scope
+
+- C++ tests cover parsers, Unicode, file I/O, binary process boundaries,
+  symbol parsing, code generation checks and paired measurements.
+- `integration_self_hosting.py` compares source diagnostics, generated
+  files and catalog results with the earlier implementation. It also checks
+  operation without Python on PATH and non-overwriting installation.
+- `integration_assembly.py --build-copy` builds a skill copied outside this
+  checkout and tests real instruction extraction, a wrong-symbol control,
+  a dropped tail and an incorrect timed result. `--sweep` adds source variants.
+- Compiler, porting, native-library and evaluation suites run the actual CLI.
+  Python independently regenerates expected values for the frozen fixtures.
+  The Python reference application and binding tests deliberately invoke Python.
+- The [contributing guide](../CONTRIBUTING.md) covers sanitizer and platform
+  requirements. Build and execute only trusted code. The tests are finite.
 
 ## Design
 

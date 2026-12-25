@@ -46,10 +46,26 @@ Debug builds emitted duplicate definitions for inline-function local statics in
 standard-library templates, including format, variant access and regex helpers.
 Use a small multi-unit reproducer and preserve the complete link diagnostic.
 
-For the observed profiles, the native toolkit isolates header-based parsers and
-regex behind a separately compiled POD boundary, uses checked variant access and
+For the observed profiles, the native toolkit isolates header-based parsers
+behind a separately compiled POD boundary, uses checked variant access and
 centralizes affected formatting instantiations in
 [one module](../native/src/format.cppm). Test such a correction on the actual
 compiler, then verify Debug, Release and relevant consumers. These are scoped
 interop decisions, not universal replacements for ordinary standard-library APIs.
 Keep modules enabled and preserve duplicate-definition diagnostics.
+
+## Isolate compiled module loading errors
+
+If GCC reports `failed to read compiled module cluster`, check the compiler,
+module paths, flags and a fresh build directory first. With GCC 16.2 on Windows and Linux,
+changing the order of two using declarations in the Release CLI's
+`main.cpp` alone reproduced `Bad file data`. Qualifying the name still failed.
+Compiling the same consumer with [`-fno-module-lazy`](https://gcc.gnu.org/onlinedocs/gcc/C_002b_002b-Dialect-Options.html#index-fno-module-lazy)
+loaded its interfaces eagerly and passed. That option is local to the
+toolkit executable. Reproduce the problem before applying it elsewhere.
+
+A successful contracts compile can still fail while linking
+`handle_contract_violation`. The tested MSYS2 GCC 16.2 MinGW package failed
+this recipe. A separate GCC 16.2 UCRT installation passed. Use `compare` on
+the actual installations, keep the diagnostic and select a working profile
+when the project requires contracts.

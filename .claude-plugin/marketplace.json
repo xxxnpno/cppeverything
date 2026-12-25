@@ -6,7 +6,7 @@
     {
       "name": "cppeverything",
       "source": "./",
-      "description": "Use the newest verified GCC C++ features with modules and executable checks."
+      "description": "Build and port C++26 with verified GCC features, inspect assembly and measure correct alternatives."
     }
   ]
 }

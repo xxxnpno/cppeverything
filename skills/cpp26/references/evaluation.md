@@ -6,10 +6,10 @@ make no model calls and do not establish skill loading, explanation truthfulness
 model improvement or general program equivalence.
 
 ```sh
-python <skill-directory>/scripts/cppe.py eval list
-python <skill-directory>/scripts/cppe.py eval prepare ranked_selection <empty-directory>
-python <skill-directory>/scripts/cppe.py eval grade ranked_selection <candidate-directory> --json --output result.json
-python <skill-directory>/scripts/cppe.py eval grade ranked_selection <candidate-directory> --build-type Debug
+cppe eval list
+cppe eval prepare ranked_selection <empty-directory>
+cppe eval grade ranked_selection <candidate-directory> --json --output result.json
+cppe eval grade ranked_selection <candidate-directory> --build-type Debug
 ```
 
 `prepare --agent codex|claude|portable` installs this skill locally for an explicitly
@@ -20,15 +20,16 @@ and their environments separate.
 
 | Task | Exercised behavior |
 | --- | --- |
-| `checked_total` | Strict integer parsing, first-prefix overflow and a Python-integer oracle |
+| `checked_total` | Strict integer parsing, first-prefix overflow and 45 Python-generated big-integer cases |
 | `bounded_queue` | Inplace-vector FIFO, typed errors, edge values and an independent sequence model |
 | `ranked_selection` | Borrowed function_ref, optional const reference, non-copyable records, stable ties, int64 ranks and observable callback semantics |
 
 Ranked selection invokes rank once per record in input order, returns the original
 first greatest record and propagates callback exceptions. Empty/all-negative,
 full-width and precision-boundary rankings are covered. The Python max-index
-oracle has 80 fixed/seeded cases; C++ tests check alias identity, mutation and
-exceptions. The prepared smoke test is smaller than the grader's suite.
+oracle supplies 80 fixed and seeded cases. C++ tests check alias identity,
+mutation and exceptions. Both oracle datasets are frozen in the skill
+for native grading. The repository test suite independently regenerates them. The prepared smoke test is smaller than the grader's suite.
 
 The grader creates a fresh owned scaffold. Only the supplied interface/body are
 copied; candidate CMake, tests, main and config are ignored. Interface tokens are

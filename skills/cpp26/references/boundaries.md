@@ -4,7 +4,7 @@ Use this when a C++ component interacts with C, Python/Rust/managed runtimes,
 plugins, shared libraries or platform APIs. The public contract includes memory,
 errors and lifecycle as well as function signatures.
 
-For an executable example, run `scripts/cppe.py port example <empty-directory>
+For an executable example, run `cppe port example <empty-directory>
 --library` from this skill's actual location. It supplies a C++26 library with
 five C entry points, a C11 consumer, a typed Python binding and the same 76-case
 ledger contract. `function_ref` is used synchronously inside the exception

@@ -1,18 +1,37 @@
 ---
 name: cpp26
-description: Design, generate, port, modernize and review C++26 code using verified current GCC capabilities, named modules and import std. Use for native ports, behavior/performance comparisons, GCC module projects and feature/toolchain selection. Preserve explicitly chosen compiler and compatibility requirements.
+description: Build, port, optimize and review C++26 with verified GCC features, named modules and import std. Use for compiler selection, native ports, C++ performance work, assembly inspection, code generation regressions and kernel benchmarks. Preserve the project's target and compatibility requirements.
 license: MIT
 ---
 
 # C++ with executable evidence
 
-Tools require Python 3.11+. The starter requires GCC 16.1+ with matching libstdc++
-modules, CMake 4.4.x and Ninja 1.11+.
+The toolkit and starter use GCC 16.1+ with matching libstdc++ modules,
+CMake 4.4.x and Ninja 1.11+. Python is optional for the CLI.
 
 Use the newest implemented C++ facilities that improve the requested design.
 The compiler's actual capabilities are the authority for what can be shipped.
 Prefer a newer toolchain over an older coding pattern when the project permits it.
 The supplied profile targets C++26; it does not claim complete ISO conformance.
+
+## Build the toolkit
+
+In this guide `cppe` means the compiled program from this skill. Reuse an
+existing build of this version. For a fresh, writable skill directory, run
+these commands from the directory containing `SKILL.md`.
+
+```sh
+cmake -S native -B build/native -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake --build build/native --parallel 2
+./build/native/bin/cppe --version
+```
+
+Use `cppe.exe` on Windows. From a repository checkout, use `-S .` in the
+repository root. To keep an installed skill read-only, build into a fresh
+project-local directory and pass `--skill-root /path/to/cpp26` before the
+command. CMake downloads three checksum-pinned parser libraries on first
+configure. Never run untrusted builds, commands or candidate programs.
+Use Python 3.11+ for the Python example applications or test suite.
 
 ## Route the task
 
@@ -21,13 +40,14 @@ review, diagnose or optimize path. Load only the guides the task needs:
 
 | Task | Reference |
 | --- | --- |
-| Select a facility or exact syntax | `scripts/cppe.py features "query" --source` and [catalog](references/features.json) |
+| Select a facility or exact syntax | `cppe features "query" --source` and [catalog](references/features.json) |
 | Compiler choice / required capabilities | [Toolchains](references/toolchains.md) |
 | Modules / CMake / platform boundaries | [Modules](references/modules.md) |
 | Functions / integer types / facility choice | [Idioms](references/idioms.md) |
 | Templates / borrowing / forwarding / conversions | [Generic code](references/generic-code.md) |
 | Build failure | [Diagnostics](references/diagnostics.md) |
 | Measured optimization | [Performance](references/performance.md) |
+| Inspect assembly, test instruction selection or compare hot loops | [Assembly and benchmarks](references/assembly.md) |
 | Port from Python/Rust/JavaScript or replace a program | [Porting and differential checks](references/porting.md) |
 | Native extension / C ABI / platform wrapper | [Boundaries and deployment](references/boundaries.md) |
 | Threads / callbacks / cancellation / shutdown | [Concurrency](references/concurrency.md) |
@@ -35,7 +55,6 @@ review, diagnose or optimize path. Load only the guides the task needs:
 
 ## Select the toolchain
 
-Use this skill's actual directory for its bundled `scripts/cppe.py` entry point.
 `features` searches source-backed recipes without assuming local support. `doctor`
 compiles/links/runs the catalog; repeated `--require <feature>` options define the
 required profile. `compare --cxx <release> --cxx <trunk>` ranks supplied GCCs by
@@ -97,6 +116,17 @@ For exact modern syntax, use the runnable examples under `assets/probes/`:
 `contracts.cpp` preserves external validation; `inplace_vector.cpp` tests capacity
 failure. Other files match the feature names listed by `doctor --help`.
 
+## Optimize a hot path
+
+Start with the user's workload and deployment CPU. Preserve an independent
+correctness check and a Release baseline. Inspect the emitted function or
+its inlined caller with `asm list` and `asm inspect`. Try competing algorithms
+or source forms, then compare the actual binaries and repeated measurements.
+Use [the assembly guide](references/assembly.md) for instruction checks,
+optional llvm-mca analysis, and the adaptable `asm example`, `bench` and
+`sweep` harness. Separate static counts, scheduling estimates and measured
+time. Keep the simpler version when the evidence cannot distinguish them.
+
 ## Port an existing program
 
 Read [porting](references/porting.md) before translating behavior. Define the
@@ -114,14 +144,15 @@ typed Python binding, C11 consumer and in-process corpus checks; read
 ## Generate or verify
 
 ```sh
-python <skill-directory>/scripts/cppe.py init ./myapp --name myapp --require reflection --agent codex
-python <skill-directory>/scripts/cppe.py verify ./myapp --cxx /path/to/g++ --json --output build/verification.json
-python <skill-directory>/scripts/cppe.py verify ./myapp --cxx /path/to/g++ --build-type Release
+cppe init ./myapp --name myapp --require reflection --agent codex
+cppe verify ./myapp --cxx /path/to/g++ --json --output build/verification.json
+cppe verify ./myapp --cxx /path/to/g++ --build-type Release
 ```
 
 `init` requires an empty destination. Its optional `--agent` installs this skill
 inside that project without changing global configuration.
-Required feature recipes become additional CTest executables in the new project.
+The starter automatically requires `checked_add` to catch intermediate
+overflow. Each required recipe becomes a separate CTest executable.
 `verify` enforces the combined required-feature flags, strict lexical policy,
 CMake build and CTest. It saves `verification.json` (including failed/skipped
 stages), `capabilities.json`, profile fingerprints and CTest JUnit evidence. It

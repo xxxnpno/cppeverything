@@ -8,15 +8,15 @@ defines ownership, error precedence, output buffers, concurrency and release.
 ## Try the complete example
 
 ```sh
-python cppe.py port example ../native-ledger --library --agent codex
-python cppe.py verify ../native-ledger --output reports/native-debug.json
-python cppe.py verify ../native-ledger --build-type Release --output reports/native-release.json
-python cppe.py port check ../native-ledger/port-native.json --output reports/native-check.json
-python cppe.py port bench ../native-ledger/port-native.json --runs 11 --warmup 2 --output reports/native-timing.json
+./build/native/bin/cppe port example ../native-ledger --library --agent codex
+./build/native/bin/cppe verify ../native-ledger --output reports/native-debug.json
+./build/native/bin/cppe verify ../native-ledger --build-type Release --output reports/native-release.json
+./build/native/bin/cppe port check ../native-ledger/port-native.json --output reports/native-check.json
+./build/native/bin/cppe port bench ../native-ledger/port-native.json --runs 11 --warmup 2 --output reports/native-timing.json
 ```
 
-The CLI needs Python 3.11+ and the supported GCC/libstdc++ module installation,
-CMake 4.4.x and Ninja. The library requires verified `function_ref` support.
+The Python application needs Python 3.11+ and the supported GCC/libstdc++ module installation,
+CMake 4.4.x and Ninja. The library requires verified `function_ref` and `checked_add` support.
 `--agent` is optional. No binding framework or third-party Python package is needed.
 The generated README also shows direct Python use. The original standalone C++
 CLI remains available through `port.json`.

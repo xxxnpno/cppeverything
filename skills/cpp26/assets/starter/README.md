@@ -21,7 +21,7 @@ ctest --preset release
 
 For another compiler, configure a separate build directory with
 `-DCMAKE_CXX_COMPILER=/absolute/path/to/g++`. Never reuse BMIs across compilers or flags.
-The installed skill's `cppe.py verify . --cxx /path/to/g++` also probes capabilities
+The installed skill's `cppe verify . --cxx /path/to/g++` also probes capabilities
 and enforces `cppe.toml`; direct CMake commands do not enforce that feature list.
 
 The `sanitize` preset enables ASan/UBSan on Linux. Checks in the tests stay active

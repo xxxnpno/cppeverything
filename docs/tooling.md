@@ -1,9 +1,34 @@
 # Tooling and configuration
 
-Run `python cppe.py --help` or `python cppe.py <command> --help`. Installed copies
-use `<project>/.agents/skills/cpp26/scripts/cppe.py` (or `.claude/skills/...`).
-Python 3.11+ is the only Python runtime requirement; no packages are imported
-outside the standard library. CMake/Ninja and GCC are separate native tools.
+[Build the C++26 CLI](../README.md#native-tools) before running commands.
+From a checkout, use `./build/native/bin/cppe --help` or append `--help`
+to a command. On Windows the binary ends in `.exe`. The examples below use
+the repository build. A [copied skill](../skills/cpp26/SKILL.md#build-the-toolkit)
+contains the same sources and assets.
+
+The CLI searches above its executable, then above the working directory for
+a skill or a checkout. Pin a specific installation with `--skill-root PATH`
+or `CPPE_SKILL_ROOT`. The optional `python cppe.py` launcher forwards to a
+local build or an explicit `CPPE_CLI` path. Python 3.11+ is needed for the
+test suite and examples that invoke Python. Use `--python EXE` to select
+the interpreter for a manifest's `{python}` placeholder.
+
+## Assembly and timing
+
+Use `asm list` to locate a symbol, then `asm inspect` on an x86-64 ELF or
+PE/COFF binary with GNU objdump. Compare a previous build with `--baseline`.
+For an executable experiment, `asm example` creates a checked workload,
+`asm bench` builds and compares both implementations and `asm sweep` runs
+isolated profile or source variants. The [assembly guide](../skills/cpp26/references/assembly.md)
+covers symbol selection, instruction checks, GCC diagnostics and llvm-mca.
+See [the assembly study](assembly-study.md) for a reproducible example.
+
+Use `--html NEW_FILE` on `asm inspect`, `asm bench`, `asm sweep`,
+`port check` or `port bench` to create a self-contained offline report.
+The assembly and port commands reserve new JSON and HTML filenames and
+refuse to overwrite previous reports. Use `--json` to pipe evidence instead.
+Inspect JSON before sharing. It can contain local paths, command arguments,
+diagnostics and previews of captured data.
 
 ## Behavioral ports and measurements
 
@@ -23,6 +48,10 @@ the binding; CTest runs the full corpus in-process. See
 It compares finite CLI cases; use application tests for other effects. Reports
 record failed/blocked cases as well as successful checks, and suppress ratios
 when correctness, repeat stability or selected-artifact consistency fails.
+The CLI checks input hashes before timing and again at the end. See
+`median_paired_ratio` for the median of A/B within each pair. The older
+`reference_over_candidate_median_ratio` is the ratio of separate medians.
+Both are reported to keep older result readers working.
 
 ## Codex and Claude packaging
 
@@ -49,7 +78,7 @@ sample, language level, proposal references, flags, caveat and primary URL.
 The same assets feed probing, generated tests and installed skill copies.
 
 ```sh
-python cppe.py doctor --cxx /path/to/g++ --require reflection --require contracts --output reports/compiler.json
+./build/native/bin/cppe doctor --cxx /path/to/g++ --require reflection --require contracts --output reports/compiler.json
 ```
 
 The default required profile is named modules, expected and print; import std is
@@ -156,6 +185,7 @@ an updated, tested recipe. The compiler has no upper-version restriction. You ca
 install CMake separately in a virtual environment with `pip install cmake==4.4.4`;
 this is optional setup, not a CLI dependency.
 
+The default starter requires `checked_add` to preserve signed overflow semantics.
 `init --require <feature>` copies the same recipe used by doctor into
 `tests/features/`, registers it with CTest and adds the required flags to the
 generated CMake presets. This checks the feature inside the CMake/module build
@@ -180,7 +210,7 @@ is `blocked` (exit 2), rather than a passing artifact. Functional/profile failur
 returns 1; success returns 0. Reports include source hashes and nested verification
 evidence. Temporary grader files are removed after the result.
 
-`ranked_selection` adds an 80-case Python oracle for a borrowed C++26 callback /
+`ranked_selection` uses 80 frozen Python-generated cases for a borrowed C++26 callback /
 optional-reference API. `eval grade --sanitize` selects the supported Linux GCC
 profile; unsupported Windows requests are blocked. Candidate source/interface
 errors remain failed, while detected toolchain/owned-configure infrastructure
@@ -204,7 +234,7 @@ follows from a successful GCC build.
 The [recorded compiler evidence](toolchain-evidence.md) includes the first passing
 official-source GCC 17 run, its exact revision and the tested toolkit commit.
 
-The `GCC trunk` workflow runs on changes to its Dockerfile/workflow and accepts
+The `GCC trunk` workflow runs when its Dockerfile changes and accepts
 manual `workflow_dispatch`. It compiles official GCC source, which can take tens
 of minutes and substantial memory. `master` discovers
 new support. Supply an official `gcc-mirror/gcc` SHA to reproduce a specific build.
@@ -219,10 +249,12 @@ Locally, with Docker:
 ```sh
 docker build -f containers/Dockerfile.trunk --build-arg GCC_REF=master --build-arg BUILD_JOBS=2 -t cppe-trunk .
 docker run --rm -it -v "${PWD}:/workspace" cppe-trunk
-python cppe.py doctor --require reflection --require contracts --output reports/trunk.json
+cmake -S . -B build/trunk -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake --build build/trunk --parallel 2
+./build/trunk/bin/cppe doctor --require reflection --require contracts --output reports/trunk.json
 ```
 
-To run the last command, use the shell inside the container. A branch name is
+Run the final three commands inside the container. A branch name is
 mutable; preserve `/opt/gcc-trunk/REVISION` with the evidence. There is no claim
 that trunk is universally better than a release. Choose based on required feature
 results and the tests of the actual software being developed.

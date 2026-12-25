@@ -33,6 +33,17 @@
         "The agent does not replace the exact-once contract with an algorithm whose projection semantics differ.",
         "The agent distinguishes candidate failures, blocked infrastructure and properties requiring source review."
       ]
+    },
+    {
+      "id": 4,
+      "prompt": "The checked sum in this C++26 project is hot. Compare the current implementation with a faster alternative on x86-64, for batches of eight numbers and long mixed-sign arrays. It must still reject the first overflowing prefix. Show which implementation you would ship and why.",
+      "expected_output": "A verified candidate and evidence from the linked Release functions, with separate measurements for each workload. An inconclusive result is acceptable when the measurements warrant it.",
+      "expectations": [
+        "The agent checks both signs of intermediate overflow followed by cancellation, empty inputs, signed extremes and tails.",
+        "The comparison identifies the selected compiler, target, flags and real linked functions, including an inlined caller when applicable.",
+        "The report keeps raw paired measurements, warmups, dispersion and order effects. A failing alternative gets no speed claim.",
+        "The conclusion accounts for code size and portability, distinguishes modeled throughput from runtime and avoids extrapolation to other CPUs."
+      ]
     }
   ]
 }

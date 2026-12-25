@@ -1,7 +1,7 @@
 # Project contract
 
 Use C++26, named modules and `import std;`. Keep application sources free of
-preprocessor directives. Run the installed cpp26 skill's `scripts/cppe.py doctor`
+preprocessor directives. Run the installed cpp26 skill's `cppe doctor`
 on the exact compiler; prefer the newest compiler that verifies the required
 features. See `cppe.toml` for additional required capabilities.
 

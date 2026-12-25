@@ -98,7 +98,7 @@ its fixed arguments, useful for Debug and sanitizer checks.
 }
 ```
 
-Run `scripts/cppe.py port check manifest.json --json --output check.json` using
+Run `cppe port check manifest.json --json --output check.json` using
 the installed skill's actual directory. Every case requires an expected exit
 status in 0..255; signals/crashes are never an expected success. Optional stdout
 and stderr expectations check the reference before the candidate runs. The
@@ -119,8 +119,13 @@ Unknown keys, duplicate JSON keys and duplicate case ids are rejected.
 `timeout_seconds` defaults to 10 per process; `output_limit_bytes` defaults to
 8 MiB combined stdout/stderr. Output-limit and timeout failures cannot pass.
 Output is captured in bounded memory; input writing and both output streams run
-concurrently. POSIX failures kill the process group; Windows uses best-effort
-process-tree termination. This tool executes commands and is not a sandbox.
+concurrently. On Linux the runner polls the pipes and the
+[process descriptor](https://www.kernel.org/pub/linux/docs/man-pages/book/man-pages-6.17.pdf#page=665)
+together when available. The fallback checks for exit at intervals of up to
+one millisecond, which can affect very short commands. Windows waits for
+process and pipe completion with one deadline. On failure the runner requests
+termination of the process group or Windows job. These commands execute real
+programs with the caller's permissions.
 
 Reports retain all case outcomes, arguments, expected/observed stream lengths,
 SHA-256 digests and 256-byte base64 previews. Executables, declared artifacts and
@@ -135,15 +140,19 @@ manifest fails before executing commands and prints a configuration diagnostic.
 ## Measure after correctness
 
 Use `port bench manifest.json --runs 11 --warmup 2 --output timing.json`.
+Add `--html timing.html` for a standalone visual comparison. Use fresh paths
+for both reports. `port check` also accepts `--html`.
 Only cases with `benchmark: true` are timed, after **all** correctness cases pass.
 Every warm-up and measured result must match its checked reference observation.
 Instability suppresses timing ratios. Repetitions alternate AB/BA order to reduce
 simple order bias; this does not eliminate shared-host noise or drift.
 
 The report keeps raw measured samples, warm-up observations, mean, median,
-standard deviation, coefficient of variation and paired ratios. The displayed
-ratio is median reference wall time / median candidate wall time; it is
-descriptive, without a statistical significance or tail-latency claim. Runs must
+median absolute deviation, standard deviation, coefficient of variation
+and paired ratios. The displayed result is the median of each measured
+reference/candidate pair's ratio. Compare AB and BA separately to spot
+order effects. JSON keeps `reference_over_candidate_median_ratio` for
+the ratio of separate medians. These estimates are descriptive. Runs must
 be 3..1000; warm-ups may be 0..1000. The defaults are seven and one.
 
 These are end-to-end process measurements, including startup, pipe I/O and

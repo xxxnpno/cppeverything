@@ -1,14 +1,16 @@
 # Roadmap
 
-Version 0.5 combines the GCC feedback loop, source-backed recipes, independent
-artifact graders and native plugins with behavioral port checks, paired process
-measurements and complete CLI/native-library case studies. C/Python/C++ consumers
+Version 0.6 ships the C++26 CLI, compiler probes, independent graders,
+behavioral port checks, linked code inspection and paired benchmarks. C/Python/C++ consumers
 exercise ownership, numeric width, exception translation and leak checking.
 Recorded release/source-built-trunk results preserve exact compiler evidence.
 Public artifact tasks also exercise C++26 borrowing and callback semantics with
 independent oracles and compiled grader controls, including sanitizer diagnostics.
 Future work should be driven by failing real examples and measured agent behavior.
 
+- Extend the x86-64 inspector only with real artifacts, negative decode
+  controls and architecture-specific scheduling tests. Validate other ISAs
+  independently before enabling their instruction checks.
 - Extend exact feature recipes and product-scale examples as GCC evolves. Keep
   testing module interactions and avoid claiming complete proposal support.
 - Run paired agent evaluations and publish raw evidence before claiming an AI

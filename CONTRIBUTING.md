@@ -1,5 +1,24 @@
 # Contributing
 
+[Build the native CLI](README.md#native-tools) in `build/native` before running
+the full suite. Set `CPPE_CLI` to the executable if using another build tree.
+Use the project-local binary for self-verification and keep Python out of the
+shipping command implementations.
+
+```sh
+ctest --test-dir build/native --output-on-failure
+./build/native/bin/cppe verify . --build-dir build/self --build-type Release --timeout 900
+python tests/integration_self_hosting.py --cli build/native/bin/cppe
+python tests/integration_assembly.py --build-copy --deps build/native/_deps --sweep
+```
+
+For the supported GCC x86-64 profile add `--expect-add-jo` to the assembly
+suite. On Linux, add `--sanitize` for the generated project and configure
+a separate Debug build with `-DCPPE_SANITIZE=ON` for the CLI itself.
+Use `--llvm-mca /path/to/llvm-mca` to exercise the optional scheduling
+model. Timing is local evidence. CI checks behavior and emitted instructions
+on the pinned profile without gating on execution speed.
+
 For grader changes run `python tests/integration_evaluations.py` and use
 `--sanitize` on supported Linux. Every semantic mutant must build before being
 rejected; subtraction overflow must be diagnosed by the instrumented oracle.

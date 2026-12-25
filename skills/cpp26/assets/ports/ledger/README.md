@@ -6,13 +6,13 @@ Read [CONTRACT.md](CONTRACT.md) before changing semantics. The generated
 Run these from the toolkit repository, replacing `<project>` with this directory:
 
 ```sh
-python cppe.py verify <project>
-python cppe.py verify <project> --build-type Release
-python cppe.py port check <project>/port.json --output reports/ledger-check.json
-python cppe.py port bench <project>/port.json --runs 11 --warmup 2 --output reports/ledger-benchmark.json
+./build/native/bin/cppe verify <project>
+./build/native/bin/cppe verify <project> --build-type Release
+./build/native/bin/cppe port check <project>/port.json --output reports/ledger-check.json
+./build/native/bin/cppe port bench <project>/port.json --runs 11 --warmup 2 --output reports/ledger-benchmark.json
 ```
 
-An installed skill has the same CLI at `<skill-directory>/scripts/cppe.py`.
+For a copied skill, build `<skill-directory>/native` and use its `bin/cppe`.
 On supported Linux GCC setups also run `verify <project> --sanitize`.
 For differential checks of a Debug/sanitizer binary, use `port check --candidate`
 to replace just the candidate executable in the manifest; retain its fixed args.

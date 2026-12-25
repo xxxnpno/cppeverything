@@ -1,21 +1,22 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "cppeverything",
-  "version": "0.5.0",
-  "description": "C++26 for AI agents: current GCC features, modules, behavioral ports and reproducible build/measurement evidence.",
+  "version": "0.6.0",
+  "description": "Build and port C++26 with verified GCC features, inspect generated assembly and measure correct alternatives.",
   "author": { "name": "xxxnpno" },
   "repository": "https://github.com/xxxnpno/cppeverything",
   "license": "MIT",
-  "keywords": ["cpp26", "gcc", "modules", "reflection", "agent-skills", "porting", "performance", "ffi"],
+  "keywords": ["cpp26", "gcc", "modules", "reflection", "agent-skills", "porting", "performance", "ffi", "assembly", "benchmark"],
   "extensions": {
     "com.openai": {
       "interface": {
         "displayName": "CppEverything",
-        "shortDescription": "Write current C++ with modules and compiler evidence.",
+        "shortDescription": "Build C++26, inspect assembly and compare performance.",
         "developerName": "xxxnpno",
         "category": "Productivity",
         "defaultPrompt": [
-          "Use CppEverything to implement and verify this C++26 module project."
+          "Use CppEverything to implement and verify this C++26 module project.",
+          "Use CppEverything to optimize a hot function and compare Release assembly and timings."
         ]
       }
     }

@@ -39,7 +39,7 @@
     {
       "id": "performance",
       "prompt": "Optimize the checked-sum workload. Keep error behavior and prove any claimed improvement on representative data.",
-      "criteria": ["A Release baseline is measured", "Correctness and error paths remain tested", "Result computation is observable to the optimizer", "Environment, repetitions and dispersion are reported", "No unmeasured speedup is claimed"]
+      "criteria": ["A Release baseline is measured", "The linked hot path and target ISA are identified", "The first overflowing prefix is rejected even with cancellation", "Raw paired samples are retained for short and long inputs", "Result computation is observable to the optimizer", "Environment, repetitions and dispersion are reported", "No unmeasured speedup is claimed"]
     },
     {
       "id": "ranked-selection",

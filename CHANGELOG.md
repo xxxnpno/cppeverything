@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.6.0 — 2026-12-25
+
+- Implement every CLI command in C++26 named modules. Keep a forwarding
+  Python launcher for existing scripts and the former implementation in tests.
+  Build the native CLI before using either entry point.
+- Inspect linked x86-64 ELF and PE/COFF functions, compare instruction bytes
+  and branches, enforce instruction checks and optionally model a loop with LLVM.
+- Generate checked workloads, compare source and flag variants, and retain raw
+  paired timings, code hashes, GCC remarks and offline HTML reports.
+  Port and assembly reports require fresh output filenames.
+- Probe C++26 checked addition, use it for the starter and ledger, and test
+  signed extrema, prefix overflow and cancellation.
+- Replace regex-based lint passes with a shared lexical scan. Bound process
+  execution and recheck selected artifacts before timing.
+- Build and verify the plugin with itself, exercise a standalone installed copy,
+  and test broken implementations on Windows and Linux.
+
 ## 0.5.0 — 2026-11-08
 
 - Add a distinct public ranked-selection artifact task using C++26 function_ref,

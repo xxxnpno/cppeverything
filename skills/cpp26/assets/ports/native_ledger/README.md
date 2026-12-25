@@ -7,10 +7,10 @@ work into a C++ library. Read the generated `CONTRACT.md` for domain semantics a
 From the toolkit repository (or its installed skill entry point):
 
 ```sh
-python cppe.py verify <project>
-python cppe.py verify <project> --build-type Release
-python cppe.py port check <project>/port-native.json --output reports/native-check.json
-python cppe.py port bench <project>/port-native.json --runs 11 --warmup 2 --output reports/native-timing.json
+./build/native/bin/cppe verify <project>
+./build/native/bin/cppe verify <project> --build-type Release
+./build/native/bin/cppe port check <project>/port-native.json --output reports/native-check.json
+./build/native/bin/cppe port bench <project>/port-native.json --runs 11 --warmup 2 --output reports/native-timing.json
 ```
 
 The native manifest compares the Python baseline with a Python CLI using

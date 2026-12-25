@@ -9,15 +9,15 @@ For an in-process component with C/Python/C++ consumers, use the
 
 ## Run it
 
-Use Python 3.11+, the supported GCC/libstdc++ module installation, CMake 4.4.x
-and Ninja. Start from the toolkit repository:
+[Build the CLI](../README.md#native-tools) and use Python 3.11+ for the
+reference application. Run from the toolkit repository.
 
 ```sh
-python cppe.py port example ../ledger --agent codex
-python cppe.py verify ../ledger --output reports/ledger-debug.json
-python cppe.py verify ../ledger --build-type Release --output reports/ledger-release.json
-python cppe.py port check ../ledger/port.json --json --output reports/ledger-check.json
-python cppe.py port bench ../ledger/port.json --runs 11 --warmup 2 --json --output reports/ledger-timing.json
+./build/native/bin/cppe port example ../ledger --agent codex
+./build/native/bin/cppe verify ../ledger --output reports/ledger-debug.json
+./build/native/bin/cppe verify ../ledger --build-type Release --output reports/ledger-release.json
+./build/native/bin/cppe port check ../ledger/port.json --json --output reports/ledger-check.json
+./build/native/bin/cppe port bench ../ledger/port.json --runs 11 --warmup 2 --json --output reports/ledger-timing.json
 ```
 
 `--agent` is optional and installs the self-contained skill locally. The
@@ -25,8 +25,8 @@ destination must be empty. The copied skill includes this entire workflow.
 On a supported Linux configuration also run:
 
 ```sh
-python cppe.py verify ../ledger --sanitize --output reports/ledger-sanitizer.json
-python cppe.py port check ../ledger/port.json --candidate ../ledger/build/debug-sanitize/cppe_ledger --output reports/ledger-sanitizer-check.json
+./build/native/bin/cppe verify ../ledger --sanitize --output reports/ledger-sanitizer.json
+./build/native/bin/cppe port check ../ledger/port.json --candidate ../ledger/build/debug-sanitize/cppe_ledger --output reports/ledger-sanitizer-check.json
 ```
 
 On Windows the executable ends in `.exe`; the generator selects that spelling.
@@ -76,7 +76,9 @@ Reports keep raw observations, samples, dispersion and selected-file
 fingerprints. Failed checks, unstable outputs or changed artifacts suppress
 timing ratios. CI uploads the nested reports and has no speed threshold.
 
-The ratio is reference median / candidate median for the exact process workload.
+The displayed ratio is the median of paired reference/candidate times.
+JSON retains the separate ratio of medians for compatibility. Add `--html`
+with a new filename to inspect the raw pairs offline.
 It includes startup, pipe I/O and capture overhead. Interpreter startup may
 dominate small CLI comparisons. These numbers do not predict an in-process
 extension's speed or a service's tail latency. No peak-memory, energy,

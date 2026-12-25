@@ -47,8 +47,26 @@ The next research pass extends this into behavioral porting and paired process
 measurement. It inspects parser compatibility/validation and benchmark practice
 in Ada, fast_float, simdjson and Google Benchmark. The ledger case study and
 mutation controls exercise those decisions; see [porting](porting.md) and
-[source identities](porting-research.json). The current catalog has 22 recipes,
+[source identities](porting-research.json). The current catalog has 23 recipes,
 including borrowed callbacks, checked span access and in-place cancellation.
+
+## Assembly experiments in 0.6
+
+- [Compiler Explorer's assembly parser](https://github.com/compiler-explorer/asm-parser/tree/0a4f67444c0ec848135bd021c10767f834c31e5d)
+  informed the decision to preserve binary instruction bytes and account
+  for terminal padding explicitly.
+- [cargo-show-asm](https://github.com/pacak/cargo-show-asm/tree/5c0b140c004b1a90cd839745cedced6549995eea)
+  informed function selection and optional LLVM analysis. Here the user
+  chooses a specific back edge and reviews the modeled path.
+- [Google Benchmark](https://github.com/google/benchmark/blob/44fe2bc08fd94dc07c531b8aa8c839e49f1314fc/docs/user_guide.md#preventing-optimization)
+  motivated reviewing emitted calls and keeping measured work observable.
+  The example stores and validates every result, alternates order and
+  keeps batch observations.
+- [GCC 16.2's checked integer implementation](https://github.com/gcc-mirror/gcc/blob/releases/gcc-16.2.0/libstdc%2B%2B-v3/include/c_compatibility/stdckdint.h#L67-L73)
+  suggested trying the C++26 checked facility for prefix overflow. The
+  [assembly study](assembly-study.md) checks both target code and behavior.
+
+These are design references. The implementation and fixtures are local.
 
 ## What the request means technically
 

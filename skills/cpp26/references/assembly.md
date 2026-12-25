@@ -1,0 +1,215 @@
+# Optimize the code the CPU runs
+
+Choose the objective first. Throughput on long buffers, latency for eight
+items and size of a cold helper can favor different code. Record the target
+CPU and minimum ISA, relevant input sizes and distributions, failure behavior,
+compiler, flags and baseline. Profile the product to locate the hot path.
+If it is dominated by allocation, data layout or I/O, address that first.
+
+Use the [built CLI](../SKILL.md#build-the-toolkit) for `cppe` below.
+Keep source and binaries local.
+The inspector uses GNU objdump on x86-64 ELF and PE/COFF. It never runs the
+artifact. Building and benchmarking execute project code, so use trusted
+projects, variants and tools. These commands do not sandbox builds.
+
+## Inspect a real function
+
+```sh
+cppe asm list build/release/app --filter total
+cppe asm inspect build/release/app --symbol checked_total
+cppe asm inspect after/app --symbol checked_total --baseline before/app --output reports/diff.json --html reports/diff.html
+```
+
+Use the actual filename, including `.exe` on Windows. The selector prefers an
+exact demangled name, then a unique case-sensitive substring. Quote the full
+name for overloads, module suffixes and compiler clones. If names still clash,
+inspect a single object. With inlining, identical code folding, LTO or stripped
+symbols, inspect a named caller or the unstripped linked image from that build.
+A separate no-inline test can explain a transformation but changes the program.
+
+`--baseline-symbol` alone compares two functions in one binary. With
+`--baseline` it selects the old name in another binary. Keep target, ABI and
+flags fixed for a source comparison. Verify the linked image after changes
+to translation units, visibility or LTO. A relocatable object can contain
+unresolved calls and addresses. Static archives need an individual object.
+
+Read the branch targets and follow the common path. Look for repeated
+work, calls, division, copies, spills, scalar tails or vectorization guards.
+Confirm the reason with the compiler and callers. A stack access can also be
+an argument or local, a conditional move can extend a dependency chain, and
+wider SIMD may lose on tiny inputs. Investigate before rewriting the source.
+
+| Observation | Experiment | Correctness check |
+| --- | --- | --- |
+| Per-element sign tests before a checked sum | Try C++26 `::ckd_add` from `std.compat` | Both signs, extrema, intermediate overflow followed by cancellation |
+| Division inside a loop | Check if a divisor really is constant or loop invariant | Zero policy, signed division and rounding, quotient and remainder |
+| Unexpected calls or copies | Inspect the caller, ownership and inlining remarks | Lifetimes, aliasing, side effects and exception order |
+| Missed vectorization | Inspect GCC vectorizer remarks, try a contiguous representation | Aliasing, misalignment, short lengths, tails, floating-point order |
+| Large unrolled code | Compare shorter and longer inputs under multiple profiles | Verify leftover elements and early exits |
+
+For unfamiliar techniques, consult the relevant compiler and library sources,
+then search for a comparable implementation and its tests on GitHub. Check
+the exact revision, license, preconditions, CPU and compiler. Treat it as a
+hypothesis. Reproduce the change with the project's API and independent oracle.
+Never send private snippets or binaries to an online compiler without permission.
+
+## Check code generation
+
+```sh
+cppe asm inspect build/release/app --symbol checked_total --sequence add,jo --forbid call
+```
+
+These are example checks for a known compiler and target. Choose checks
+that express a real constraint. `--require OP` and `--forbid OP` match exact
+lowercase mnemonics. `--sequence OP,OP` checks adjacency in disassembly
+order. It cannot prove the path executes. All three are repeatable.
+`--max-bytes`, `--max-instructions` and `--max-branches` apply to the candidate
+only. Branch limits count conditional branches. The same options work with
+`asm bench` and `asm sweep`. The CLI withholds timings if a linked candidate
+fails a check, preserves its disassembly and reports the failing rule.
+
+```sh
+cppe asm bench ../sum-lab --sequence add,jo --forbid call --max-branches 3
+```
+
+Use these particular checks only for a target where this instruction
+sequence is required. Other correct lowerings exist.
+
+The JSON preserves artifact and selected-code SHA-256 values, tool identity,
+instruction bytes, offsets, mnemonic counts, direct back edges and the
+candidate-minus-baseline delta. The text diff normalizes direct targets
+inside the selected symbol. COFF often lacks a function size. Counts stop at
+the next label, with trailing alignment NOPs after a return or jump reported
+separately. Split cold sections, callees and ambiguous padding need human
+review. Stripped images, truncated output and decode errors fail closed.
+
+## Compare implementations on real inputs
+
+```sh
+cppe asm example ../sum-lab
+cppe verify ../sum-lab
+cppe asm bench ../sum-lab --runs 21 --warmup 4 --output reports/paired.json --html reports/paired.html
+cppe asm sweep ../sum-lab --output reports/profiles.json
+```
+
+The example uses the actual starter implementation. `src/baseline.cpp` keeps
+the earlier manual bounds checks. A separate native generator uses unsigned
+arithmetic and sign bits to build 512 expectations covering sign changes,
+cancellation and tails. The integration suite recomputes every expected
+prefix using arbitrary-precision Python integers. Three cases are timed. The candidate must preserve the first failing prefix.
+The output includes per-source GCC vectorizer remarks and the actual compile
+commands. The scalar dependency here is meaningful. A fast reordered sum
+with different overflow semantics fails the task.
+
+`asm bench` runs Release verification and inspects both functions in the
+linked `cppe_bench` executable. Use `--cxx` and a fresh `--build-dir` for a
+different compiler. The harness checks every case before timing.
+It reports the addresses of both call targets relative to a shared function.
+The CLI checks these offsets against the linked symbols. Swapping names,
+changing the workload or modifying the binary invalidates the run.
+Both arms run in the same process, alternating AB/BA. They use separately
+compiled functions with LTO disabled for this experiment. Input setup,
+allocation, I/O and validation are outside the timed interval. Calls and
+result stores are inside. Every result, including warm-ups, is checked.
+Inspect the caller if optimization could hoist or eliminate repeated work.
+
+The A/B column is the median of paired baseline/candidate times. Above one
+favors the candidate. The JSON retains raw batch nanoseconds, order, calls,
+median ns/call and median absolute deviation (MAD). Inspect noise and order
+effects. If the two order medians favor opposite implementations, the report
+flags `order_reversal`. Repeat close results on an idle deployment system. Run the actual
+product workload too. Neither a shared CI run nor a scheduling estimate is
+a release speed threshold. Use `verify --sanitize` on supported Linux for
+correctness separately.
+
+### Try alternatives without editing the original
+
+```sh
+cppe asm sweep ../sum-lab --profile O2 --profile O3
+cppe asm sweep ../sum-lab --variant ../sum-lab/variants/group4.cpp --variant ../sum-lab/variants/group8.cpp --output reports/sources.json --html reports/sources.html
+```
+
+The generated alternatives process four or eight values at a time, checking
+each addition in order, then use the starter's scalar loop for the tail.
+The compiler can expand the fixed-size body. Compare the short and long
+cases separately and look at the increase in linked code size. The command
+above includes the original implementation as trial zero.
+
+A variant replaces the whole candidate implementation unit (`src/total.cpp`
+by default) inside a fresh temporary copy. Keep the module interface and all
+required definitions. Repeat `--variant` to try more files. Use `--source`
+for another candidate implementation under `src/`. The sweep copies `src/`,
+`tests/`, `workload.txt`, `benchmark.cmake`, `CMakeLists.txt` and `cppe.toml`.
+Use this self-contained harness or adapt external dependencies first.
+
+With variants, the default is the project's Release profile. Otherwise the
+sweep tries `-O2`, `-O3`, `-Os` and `-O3 -funroll-loops`. Explicit profiles
+apply to the whole C++ build, including the baseline, harness and module
+producers. Use `--profile native` only for a host-specific experiment. It
+adds `-march=native -mtune=native` to `-O3` and can require instructions
+unavailable on deployment machines. Evidence includes failures. Compare only passing trials. The
+grouping uses identical instruction bytes. Check calling context separately.
+
+For each workload, `tradeoffs` lists the passing builds on the size/time
+Pareto frontier. It keeps a build if no other trial is both at least as fast
+and at least as small with one strict improvement. Exact ties remain. Order
+is by code bytes, and `trial` is a zero-based index into `trials`. Results
+use the measured median ns/call and include the median absolute deviation.
+Trials run separately, so noise alone can move a build on or off the list.
+Remeasure promising candidates against a fixed reference before choosing.
+No profile is installed or applied globally.
+
+### Adapt the harness
+
+Keep the independent baseline, fixtures and tests fixed when trying a new
+implementation. Replace the two functions, their module declarations, and
+`src/workload.cppm` for a new API. This adapter defines the owned test input,
+expected result, parser and callable pair. The runner needs an equality-
+comparable, default-constructible result that can be stored in a vector.
+Use a different harness for mutating state, callbacks, multithreaded work or
+large outputs that would distort the cost. Update CMake and the two symbol
+selectors under `[benchmark]` in `cppe.toml`. Check each timed function in
+the disassembly. Keep the anchor and address checks intact.
+
+Each UTF-8 line in `workload.txt` starts with `id calls elements` and a
+workload-specific payload. The sum adapter expects an integer or `overflow`
+followed by exactly that many signed integers. Use zero calls for check-only
+cases and positive counts for timed cases. IDs must be unique. Calls and
+elements are each capped at one million per row. Pick batches long enough
+to dominate clock noise. The CLI accepts 3–1000 measured pairs and 0–1000
+warm-ups. Input and binary fingerprints cover selected files, not a hermetic
+environment. The harness is a development tool, not an adversarial grader.
+
+## Optional LLVM scheduling model
+
+First inspect the reported back edges, then explicitly select a simple one.
+For example, on a build where the checked loop is back edge 1, use
+
+```sh
+cppe asm inspect ../sum-lab/build/release/cppe_bench --symbol checked_total --loop 1 --mca-cpu skylake
+```
+
+Pass `--llvm-mca PATH` if needed. The model repeats the selected path 100
+times, treating conditional exits as untaken and the final branch as the
+loop edge. It rejects internal jumps, calls and unsupported instructions.
+Check the recorded assembly input and CPU. Reciprocal throughput describes
+the scheduling model. Real branch prediction, cache misses and elapsed time
+need measurements. Do not model a whole multi-path function as one loop.
+
+Global options for these commands include `--objdump PATH`, `--timeout`
+per subprocess, `--json` and `--output NEW_FILE`. The last two apply to
+list, inspect, bench and sweep. Choose a new filename to preserve prior
+evidence. Add `--html NEW_FILE` to inspect, bench or sweep for a standalone
+offline report. Open the disassembly to follow branch targets, hover for
+instruction bytes and expand each measurement to see the raw batches.
+JSON contains paths, flags and diagnostics. Review before sharing.
+
+Exit 0 means the requested checks passed, 1 signals a failed check
+or no list matches, and 2 signals a configuration or infrastructure problem.
+Check the actual diagnostic and stage before attributing a failure to code.
+
+## Primary references
+
+- [GNU objdump](https://sourceware.org/binutils/docs/binutils/objdump.html) and [GCC optimization reports](https://gcc.gnu.org/onlinedocs/gcc/Developer-Options.html#index-fopt-info)
+- [GCC optimization flags](https://gcc.gnu.org/onlinedocs/gcc/Optimize-Options.html) and [LLVM's scheduling model](https://llvm.org/docs/CommandGuide/llvm-mca.html)
+- [Google Benchmark on optimizer effects](https://github.com/google/benchmark/blob/44fe2bc08fd94dc07c531b8aa8c839e49f1314fc/docs/user_guide.md#preventing-optimization) and [LLVM FileCheck](https://llvm.org/docs/CommandGuide/FileCheck.html)

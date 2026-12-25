@@ -4,7 +4,7 @@ The goal is maximum useful implemented C++, rather than compatibility with old
 compilers. Compare recent releases and development builds on the same target and
 required workload. A larger version number is not proof of greater usable support.
 
-## Current research snapshot: 2026-11-07
+## GCC release snapshot from 2026-11-07
 
 - [GCC releases](https://gcc.gnu.org/releases.html): the newest released series is
   GCC 16; GCC 16.2 is available. Prefer the newest maintenance release.
@@ -23,8 +23,10 @@ build-recipe boundary, not a reason to avoid a newer compiler.
 ## Use the reports correctly
 
 Full `doctor` checks import std, a two-translation-unit named module and the
-22 recipes in the [feature catalog](features.json). Use `features "query" --source`
-to inspect their exact syntax, flags and primary references. Each successful
+23 recipes in the [feature catalog](features.json), including `checked_add`.
+The generated starter verifies it because its sum checks every prefix.
+Use `features "query" --source` to inspect each recipe's exact syntax, flags
+and primary references. Each successful
 feature result means **this exact sample compiled, linked and executed**.
 It does not mean the entire proposal or standard is implemented. Failed optional
 features are visible and do not fail the default profile. `--require <feature>`

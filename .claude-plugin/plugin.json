@@ -1,9 +1,9 @@
 {
   "name": "cppeverything",
-  "version": "0.5.0",
-  "description": "C++26 for AI agents: current GCC features, modules, behavioral ports and reproducible build/measurement evidence.",
+  "version": "0.6.0",
+  "description": "Build and port C++26 with verified GCC features, inspect generated assembly and measure correct alternatives.",
   "author": { "name": "xxxnpno" },
   "repository": "https://github.com/xxxnpno/cppeverything",
   "license": "MIT",
-  "keywords": ["cpp26", "gcc", "modules", "reflection", "agent-skills", "porting", "performance", "ffi"]
+  "keywords": ["cpp26", "gcc", "modules", "reflection", "agent-skills", "porting", "performance", "ffi", "assembly", "benchmark"]
 }
