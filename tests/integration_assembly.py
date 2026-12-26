@@ -219,11 +219,35 @@ def exercise(root: Path, args, evidence: dict) -> None:
                 and not failed["benchmarks"] and "tail-33" in failed["error"]
                 and sorted(i for group in trials["code_groups"].values() for i in group) == [0, 1, 2],
                 "Invalid trials must be excluded and every valid implementation measured")
+        for result in (passed, group4, group8):
+            proof = result["source_evidence"]
+            require(proof["symbol"] == result["assembly"]["candidate"]["symbol"]
+                    and proof["source"] == "src/total.cpp" and len(proof["object"]["sha256"]) == 64,
+                    "Missing link between the requested translation unit and the measured symbol")
         require(len(trials["tradeoffs"]) == 3 and
                 all(row["frontier"] and all(point["trial"] in (0, 1, 2) for point in row["frontier"])
                     for row in trials["tradeoffs"]),
                 "A failed implementation influenced the time and size tradeoffs")
         require(source.read_text(encoding="utf-8") == original, "Sweep modified the project")
+
+        # A quoted switch can override the optimization level earlier on the command line.
+        decoy = project / "src/decoy.cpp"
+        try:
+            cmake.write_bytes(original_cmake + b'\nstring(APPEND CMAKE_CXX_FLAGS_RELEASE " \\"-O0\\"")\n')
+            unoptimized = run("quoted_O0", *benchmark, expected=2)
+            require("optimization level" in unoptimized["error"] and not unoptimized["benchmarks"],
+                    "Quoted -O0 earned a Release measurement")
+            cmake.write_bytes(original_cmake + b"\nadd_library(decoy OBJECT src/decoy.cpp)\n")
+            decoy.write_text("auto decoy() -> int { return 11; }\n", encoding="utf-8")
+            unrelated = run("decoy", "asm", "sweep", project, "--cxx", args.cxx, "--objdump", args.objdump,
+                            "--source", "src/decoy.cpp", "--profile", "O2", "--profile", "O3",
+                            "--runs", 3, "--warmup", 0, "--json", expected=2)
+            require(not unrelated["tradeoffs"] and all(
+                not t["result"]["benchmarks"] and "must define" in t["result"]["error"]
+                for t in unrelated["trials"]), "A compiled but unrelated source earned a speedup")
+        finally:
+            cmake.write_bytes(original_cmake)
+            decoy.unlink(missing_ok=True)
 
 
 def main():

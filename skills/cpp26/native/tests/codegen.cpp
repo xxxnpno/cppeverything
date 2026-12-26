@@ -137,6 +137,21 @@ auto instructions() -> void {
             "Escape strings from disassembly and project data");
 }
 
+auto flags() -> void {
+    using cppe::Strings;
+    const auto flags = bench::build_flags(Json{{"command", R"("compiler path" -O3 "-O0" -DMSG="a -O1 b" -I "-O2")"}});
+    require(flags == Strings{"-O3", "-O0", "-DMSG=a -O1 b", "-I"}, "Quoted compiler flags and operands");
+    require(bench::build_flags(Json{{"arguments", Strings{"g++", "-O3", "a -O2 b", "-flto"}}}) ==
+                Strings{"-O3", "-flto"}, "Explicit compilation database arguments");
+    require(bench::command_words(R"(g++ '-O0' "a \"path\"" a\ b)", false) ==
+                Strings{"g++", "-O0", "a \"path\"", "a b"}, "POSIX command words");
+    require(bench::command_words(R"("C:\Program Files\g++.exe" -O2 "a\\")", true) ==
+                Strings{R"(C:\Program Files\g++.exe)", "-O2", "a\\"}, "Windows paths and backslashes");
+    rejects([] { bench::build_flags(Json{{"command", "g++ -O3 @flags.rsp"}}); },
+            "Opaque response files must not conceal effective compiler options");
+    rejects([] { bench::command_words("g++ -O3 \"-O0", true); }, "Incomplete quotes");
+}
+
 auto tradeoffs() -> void {
     Json trials = Json::array();
     const auto add = [&](int bytes, int short_time, int long_time) {
@@ -216,6 +231,7 @@ auto main() -> int {
         symbols();
         instructions();
         timings();
+        flags();
         tradeoffs();
     } catch (const std::exception& error) {
         std::cerr << error.what() << '\n';

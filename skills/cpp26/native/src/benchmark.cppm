@@ -64,26 +64,106 @@ auto diagnostic(const Json& stage) -> std::string {
     return {};
 }
 
-auto build_flags(const std::string& command) -> Strings {
-    // Read only the standalone compiler switches. No command in this file is executed.
+// Read the compilation database as data. Split before interpreting switches so
+// a quoted "-O0" counts, but a directory or macro containing " -O0 " does not.
+auto command_words(std::string_view command, bool win32) -> Strings {
+    Strings words;
+    std::string word;
+    char quote{};
+    bool started{};
+    const auto finish = [&] {
+        if (started) {
+            words.push_back(std::move(word));
+            word.clear();
+            started = false;
+        }
+    };
+    for (std::size_t index{}; index < command.size(); ++index) {
+        const auto ch = command[index];
+        if (!quote && std::string_view(" \t\r\n").contains(ch)) {
+            finish();
+            continue;
+        }
+        started = true;
+        if (ch == '\\' && quote != '\'') {
+            if (win32) {
+                const auto begin = index;
+                while (index + 1 < command.size() && command[index + 1] == '\\') {
+                    ++index;
+                }
+                const auto count = index - begin + 1;
+                if (index + 1 < command.size() && command[index + 1] == '"') {
+                    word.append(count / 2, '\\');
+                    if (count % 2) {
+                        word.push_back(command[++index]);
+                    }
+                } else {
+                    word.append(count, '\\');
+                }
+            } else {
+                if (index + 1 == command.size()) {
+                    throw std::invalid_argument("Incomplete escape in compiler command");
+                }
+                const auto next = command[index + 1];
+                if (quote && !std::string_view("\\\"$`\n").contains(next)) {
+                    word.push_back(ch);
+                } else {
+                    ++index;
+                    if (next != '\n') {
+                        word.push_back(next);
+                    }
+                }
+            }
+        } else if (quote && ch == quote) {
+            quote = 0;
+        } else if (!quote && (ch == '"' || (!win32 && ch == '\''))) {
+            quote = ch;
+        } else {
+            word.push_back(ch);
+        }
+    }
+    if (quote) {
+        throw std::invalid_argument("Unclosed quote in compiler command");
+    }
+    finish();
+    return words;
+}
+
+auto build_flags(const Json& row) -> Strings {
+    const auto words = row.contains("arguments") ? row.at("arguments").get<Strings>()
+                                                : command_words(row.at("command").get<std::string>(), windows());
+    if (words.empty()) {
+        throw std::invalid_argument("Empty compiler command");
+    }
     Strings flags;
-    std::istringstream terms(command);
-    for (std::string term; terms >> term;) {
-        if (term.starts_with('-')) {
-            flags.push_back(term);
+    bool operand{};
+    for (const auto& word : words | std::views::drop(1)) {
+        if (word.starts_with('@')) {
+            throw std::invalid_argument("Cannot verify flags hidden in a compiler response file");
+        }
+        if (!operand && word.starts_with('-')) {
+            constexpr std::string_view takes_value[]{"-o", "-x", "-D", "-U", "-I", "-iquote", "-isystem",
+                                                    "-include", "-imacros", "-MT", "-MF", "-MQ", "-isysroot"};
+            operand = std::ranges::contains(takes_value, std::string_view(word));
+            flags.push_back(word);
+        } else {
+            operand = false;
         }
     }
     return flags;
 }
 
-auto validate_commands(const Json& commands, const Options& options, const fs::path& root) -> void {
+auto validate_commands(const Json& commands, const Options& options, const fs::path& root)
+    -> std::optional<fs::path> {
     if (commands.as_array().empty()) {
         throw std::invalid_argument("Empty compilation database");
     }
-    bool saw_driver{}, saw_source = options.source.empty();
+    bool saw_driver{};
+    std::optional<fs::path> source_object;
     for (const auto& row : commands.as_array()) {
-        const auto file = path_from(row.at("file").get<std::string>());
-        const auto flags = build_flags(row.at("command").get<std::string>());
+        const auto directory = path_from(row.at("directory").get<std::string>());
+        const auto file = directory / path_from(row.at("file").get<std::string>());
+        const auto flags = build_flags(row);
         std::string optimization, architecture, tuning;
         bool lto{}, unroll{};
         for (const auto& flag : flags) {
@@ -108,8 +188,10 @@ auto validate_commands(const Json& commands, const Options& options, const fs::p
             if (flag == "-fno-unroll-loops") {
                 unroll = false;
             }
-            if (flag.starts_with("-fsanitize=") || flag == "-pg" || flag.starts_with("-fprofile-generate") ||
-                flag == "--coverage" || flag == "-fprofile-arcs" || flag == "-finstrument-functions") {
+            if (flag.starts_with("-fsanitize=") || flag.starts_with("-fsanitize-coverage=") ||
+                flag == "-pg" || flag == "-p" || flag.starts_with("-fprofile-generate") ||
+                flag == "--coverage" || flag == "-fprofile-arcs" || flag == "-finstrument-functions" ||
+                flag == "-finstrument-functions-once") {
                 throw std::invalid_argument("Timing requires an uninstrumented Release build");
             }
         }
@@ -132,12 +214,29 @@ auto validate_commands(const Json& commands, const Options& options, const fs::p
             saw_driver = true;
         }
         if (!options.source.empty() && fs::equivalent(file, root / options.source)) {
-            saw_source = true;
+            if (source_object) {
+                throw std::invalid_argument("Multiple objects for the requested source. Select a unique unit.");
+            }
+            source_object = directory / path_from(row.at("output").get<std::string>());
         }
     }
-    if (!saw_driver || !saw_source) {
+    if (!saw_driver || (!options.source.empty() && !source_object)) {
         throw std::invalid_argument("The requested source or measurement driver was not compiled");
     }
+    return source_object;
+}
+
+auto source_evidence(const fs::path& object, const Options& options, const Json& linked) -> Json {
+    const auto name = linked.at("symbol").get<std::string>();
+    const assembly::Artifact unit(object, options.objdump, options.timeout);
+    const auto found = unit.list(name);
+    const auto count = std::ranges::count_if(found.at("symbols").as_array(), [&](const Json& symbol) {
+        return symbol.at("name").get<std::string>() == name;
+    });
+    if (count != 1) {
+        throw std::invalid_argument("--source must define the measured candidate: " + name);
+    }
+    return {{"source", path_text(options.source)}, {"symbol", name}, {"object", found.at("artifact")}};
 }
 
 auto vectorizer(const fs::path& build) -> Json {
@@ -223,7 +322,7 @@ auto run(const Context& context, const fs::path& project, const Options& options
         const auto database = build / "compile_commands.json";
         const auto raw = read_bytes(database);
         result["compile_commands"] = parse_json(raw);
-        validate_commands(result.at("compile_commands"), options, root);
+        const auto object = validate_commands(result.at("compile_commands"), options, root);
         result["vectorizer"] = vectorizer(build);
         const assembly::Artifact image(binary, options.objdump, options.timeout);
         auto comparison = assembly::report(image, candidate, options.checks, nullptr, baseline);
@@ -233,8 +332,11 @@ auto run(const Context& context, const fs::path& project, const Options& options
             result["assembly"] = std::move(comparison);
             return result;
         }
+        if (object) {
+            result["source_evidence"] = source_evidence(*object, options, comparison.at("candidate"));
+        }
         const auto digest = comparison.at("candidate").at("artifact").at("sha256").get<std::string>();
-        const auto& artifacts = proof.at("artifacts");
+        const auto& artifacts = result.at("verification").at("artifacts");
         if (artifacts.at("benchmark_sha256").get<std::string>() != digest ||
             artifacts.at("compile_commands_sha256").get<std::string>() != sha256(raw)) {
             throw std::runtime_error("Benchmark or compiler commands changed after CTest");

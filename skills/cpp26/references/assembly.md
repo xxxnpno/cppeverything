@@ -142,7 +142,11 @@ above includes the original implementation as trial zero.
 A variant replaces the whole candidate implementation unit (`src/total.cpp`
 by default) inside a fresh temporary copy. Keep the module interface and all
 required definitions. Repeat `--variant` to try more files. Use `--source`
-for another candidate implementation under `src/`. The sweep copies `src/`,
+for another candidate implementation under `src/`. Exactly one recorded object
+must compile that file and define the full measured function name. Check
+`source_evidence` for the object hash. Commands are parsed with platform
+quoting rules. A quoted `"-O0"` can cancel optimization, and opaque compiler
+response files block timing. The sweep copies `src/`,
 `tests/`, `workload.txt`, `benchmark.cmake`, `CMakeLists.txt` and `cppe.toml`.
 Use this self-contained harness or adapt external dependencies first.
 
