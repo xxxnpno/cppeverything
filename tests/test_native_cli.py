@@ -73,6 +73,15 @@ class NativeCLI(unittest.TestCase):
             "auto release = &std::free;\n",
             [(1, "CPPE003"), (2, "CPPE004")])
 
+    def test_deep_template_nesting_retains_outer_diagnostics_and_short_tokens(self):
+        nested = "Box<" * 2048 + "int" + ">" * 2048
+        self.check_lint(
+            "template<class T,\n"
+            f"         class Payload = {nested},\n"
+            "         class... Ts> struct Stream {};\n"
+            "int main() { auto x = new int; }\n%:define FLAG 1\n",
+            [(1, "CPPE009"), (3, "CPPE009"), (4, "CPPE004"), (4, "CPPE010"), (5, "CPPE001")])
+
     def test_explicit_reports_never_overwrite_an_existing_file(self):
         project = self.root / "uncreated"
         report = self.root / "notes.cpp"

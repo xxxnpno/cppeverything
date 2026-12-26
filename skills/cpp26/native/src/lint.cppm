@@ -324,23 +324,55 @@ auto check_source(std::string_view path, std::string_view source, bool allowed =
         return false;
     };
     bool exported{};
-    std::vector<std::size_t> angles;
+    std::size_t depth{}, start_angle{};
     std::size_t grouped{};
     for (std::size_t i{}; i < tokens.size(); ++i) {
         const auto word = tokens[i];
         const auto position = offset(i);
         const auto previous = i ? at(i - 1) : std::string_view{};
-        if (!allowed && (word == "#" || (word == "%" && code[position + 1] == ':'))) {
-            auto start = position;
-            while (start && code[start - 1] != '\n' && space_byte(code[start - 1])) {
-                --start;
+        // The shortest policy keywords are three bytes. Handle punctuation
+        // before any multi-byte comparisons and skip other short tokens.
+        if (word.size() < 3) {
+            const auto c = word.front();
+            if (!allowed && (c == '#' || (c == '%' && code[position + 1] == ':'))) {
+                auto start = position;
+                while (start && code[start - 1] != '\n' && space_byte(code[start - 1])) {
+                    --start;
+                }
+                if (!start || code[start - 1] == '\n') {
+                    add(position, "CPPE001", "error",
+                        "Preprocessor directive in application code; use modules/constexpr or an explicit "
+                        "platform boundary.");
+                }
+            } else if (depth && (c == '(' || c == '[' || c == '{')) {
+                ++grouped;
+            } else if (grouped && (c == ')' || c == ']' || c == '}')) {
+                --grouped;
+            } else if (!grouped && c == '<' && (previous == "template" || depth)) {
+                // Only the outer template list is scanned when its last angle closes.
+                if (!depth) {
+                    start_angle = i;
+                }
+                ++depth;
+            } else if (!grouped && c == '>' && depth) {
+                if (--depth) {
+                    continue;
+                }
+                for (auto k = start_angle + 1; k < i; ++k) {
+                    if (at(k) != "typename" && at(k) != "class") {
+                        continue;
+                    }
+                    const auto name = k + (at(k + 1) == "..." ? 2 : 1);
+                    if (name < i && vague_parameter(at(name))) {
+                        add(offset(name), "CPPE009", "warning",
+                            "Name template parameter '" + std::string(at(name)) +
+                                "' by its role, such as Element, Range, Enum or ValueTypes.");
+                    }
+                }
             }
-            if (!start || code[start - 1] == '\n') {
-                add(position, "CPPE001", "error",
-                    "Preprocessor directive in application code; use modules/constexpr or an explicit "
-                    "platform boundary.");
-            }
-        } else if (!allowed && word == "_Pragma" && at(i + 1) == "(") {
+            continue;
+        }
+        if (!allowed && word == "_Pragma" && at(i + 1) == "(") {
             add(position, "CPPE001", "error", "Isolate _Pragma in an explicit platform boundary.");
         } else if (word == "using" && at(i + 1) == "namespace") {
             const auto name = i + (at(i + 2) == "::" ? 3 : 2);
@@ -382,29 +414,6 @@ auto check_source(std::string_view path, std::string_view source, bool allowed =
                 "Use the project convention auto main(...) -> int; int remains the required result type.");
         } else if (word == "NULL") {
             add(position, "CPPE012", "warning", "Use nullptr for a null pointer value in new C++ code.");
-        } else if (!angles.empty() && (word == "(" || word == "[" || word == "{")) {
-            ++grouped;
-        } else if (grouped && (word == ")" || word == "]" || word == "}")) {
-            --grouped;
-        } else if (!grouped && word == "<" && (previous == "template" || !angles.empty())) {
-            angles.push_back(i);
-        } else if (!grouped && word == ">" && !angles.empty()) {
-            const auto start = angles.back();
-            angles.pop_back();
-            if (!angles.empty()) {
-                continue;
-            }
-            for (auto k = start + 1; k < i; ++k) {
-                if (at(k) != "typename" && at(k) != "class") {
-                    continue;
-                }
-                const auto name = k + (at(k + 1) == "..." ? 2 : 1);
-                if (name < i && vague_parameter(at(name))) {
-                    add(offset(name), "CPPE009", "warning",
-                        "Name template parameter '" + std::string(at(name)) +
-                            "' by its role, such as Element, Range, Enum or ValueTypes.");
-                }
-            }
         }
     }
     if (!exported && (extension == ".cppm" || extension == ".ixx")) {
