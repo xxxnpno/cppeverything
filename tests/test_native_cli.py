@@ -226,6 +226,10 @@ class NativeCLI(unittest.TestCase):
         for args in (["asm", "inspect", CLI, "--symbol", "main", "--output", target],
                      ["asm", "inspect", CLI, "--symbol", "main", "--loop", "1"],
                      ["asm", "bench", self.root, "--runs", "2"], ["asm", "bench", self.root, "--warmup", "-1"],
+                     ["asm", "sweep", self.root, "--rounds", "5"],
+                     ["asm", "sweep", self.root, "--min-gain", "100"],
+                     ["asm", "sweep", self.root, "--rounds", "1", "--min-gain", "3"],
+                     ["asm", "bench", self.root, "--rounds", "4"],
                      ["asm", "example", self.root], ["eval", "prepare", "checked_total", self.root],
                      ["init", self.root, "--name", "../escape"], ["install", "--project", self.root, "--agent", "unknown"]):
             self.raw(*args, status=2)

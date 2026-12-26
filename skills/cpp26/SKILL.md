@@ -125,7 +125,10 @@ or source forms, then compare the actual binaries and repeated measurements.
 Use [the assembly guide](references/assembly.md) for instruction checks,
 optional llvm-mca analysis, and the adaptable `asm example`, `bench` and
 `sweep` harness. Separate static counts, scheduling estimates and measured
-time. Keep the simpler version when the evidence cannot distinguish them.
+time. For a sweep put the current profile first and set a meaningful minimum
+gain before measuring. Check the per-workload decisions, worst round, order
+effects and linked bytes. Keep the simpler version when the evidence cannot
+distinguish them.
 
 ## Port an existing program
 

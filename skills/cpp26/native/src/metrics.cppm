@@ -17,7 +17,8 @@ auto median(Samples values) -> double {
     return std::midpoint(*middle, *std::max_element(values.begin(), middle));
 }
 
-auto paired_summary(Json& row, const Samples& baseline, const Samples& candidate) -> void {
+auto paired_summary(Json& row, const Samples& baseline, const Samples& candidate, std::size_t per_round = 0)
+    -> void {
     if (baseline.size() != candidate.size() || baseline.size() < 3) {
         throw std::invalid_argument("At least three complete pairs are required");
     }
@@ -28,7 +29,8 @@ auto paired_summary(Json& row, const Samples& baseline, const Samples& candidate
             throw std::invalid_argument("Nonpositive timing");
         }
         ratios.push_back(baseline[index] / candidate[index]);
-        (index % 2 ? ba : ab).push_back(ratios.back());
+        const auto pair = per_round ? index % per_round : index;
+        (pair % 2 ? ba : ab).push_back(ratios.back());
         wins += candidate[index] < baseline[index];
     }
     row["median_paired_ratio"] = median(ratios);

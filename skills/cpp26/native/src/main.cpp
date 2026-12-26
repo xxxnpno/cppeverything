@@ -36,6 +36,9 @@ Assembly and performance
   asm bench PATH [--runs N] [--warmup N] [--cxx EXE] [--build-dir DIR]
   asm sweep PATH [--profile release|O2|O3|Os|unroll|native] [--variant FILE.cpp]
       [--source src/total.cpp] [--runs N] [--warmup N] [--cxx EXE]
+      [--rounds N] [--min-gain PERCENT]
+  Sweep defaults to 4 rounds and a 3% minimum time saving over trial zero.
+  Use an even 4..20 rounds, or 1 for a quick run without a recommendation.
   Use GNU objdump on x86-64 ELF or PE/COFF. Select it with --objdump EXE.
   Instruction checks also apply before timing in bench and sweep. Repeat checks,
   profiles and variants as needed. Back edges are numbered from 1.

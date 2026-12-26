@@ -50,6 +50,10 @@ code { font: 13px/1.6 var(--mono) }
   min-width: 0;
 }
 .box { padding: 18px }
+.decision h3 { margin: 6px 0; font-size: 19px }
+.decision p { color: var(--quiet); font-size: 14px }
+.decision strong { color: var(--green) }
+details.panel:target { outline: 2px solid var(--green); scroll-margin-top: 16px }
 .metric { font-size: 26px; font-weight: 650; letter-spacing: -.03em; margin: 4px 0 0 }
 .metric span { color: var(--quiet); font-size: 20px; font-weight: 400; margin-right: 6px }
 .number { font-size: 32px; font-weight: 720; letter-spacing: -.03em; color: var(--green) }

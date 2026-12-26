@@ -129,8 +129,8 @@ correctness separately.
 ### Try alternatives without editing the original
 
 ```sh
-cppe asm sweep ../sum-lab --profile O2 --profile O3
-cppe asm sweep ../sum-lab --variant ../sum-lab/variants/group4.cpp --variant ../sum-lab/variants/group8.cpp --output reports/sources.json --html reports/sources.html
+cppe asm sweep ../sum-lab --profile release --profile O2 --profile O3 --rounds 6
+cppe asm sweep ../sum-lab --variant ../sum-lab/variants/group4.cpp --variant ../sum-lab/variants/group8.cpp --rounds 6 --min-gain 3 --output reports/sources.json --html reports/sources.html
 ```
 
 The generated alternatives process four or eight values at a time, checking
@@ -157,6 +157,39 @@ producers. Use `--profile native` only for a host-specific experiment. It
 adds `-march=native -mtune=native` to `-O3` and can require instructions
 unavailable on deployment machines. Evidence includes failures. Compare only passing trials. The
 grouping uses identical instruction bytes. Check calling context separately.
+
+### Read a sweep
+
+Trial zero uses the original source with the first requested profile.
+List `--profile release` first to compare against your current Release build.
+The default flag-only sweep starts with O2. All trials build and pass their
+checks before the timed phase begins. Each round visits the eligible builds
+in separate processes. The second round reverses the order of the first.
+Every new pair rotates the starting position. A failure at any point discards
+all timing from that build. The JSON records `round_order` using trial indices.
+
+Use `--rounds 1` to explore without a recommendation. The default is four
+rounds. For repeated comparisons choose an even number from 4 to 20.
+`--runs` and `--warmup` apply to **each** round. Each workload keeps the raw
+samples, process medians and pooled statistics. Inside a process, A and B
+remain the independent baseline and the candidate. Their ratio answers a
+different question from the one below.
+
+The `selection` section compares **candidate against candidate** across
+builds. For each workload and round, compute the time saved as
+`100 × (original − alternative) / original` using median nanoseconds per call.
+Positive values favor the alternative. The rule requires a strict improvement
+of at least `--min-gain` percent (integer 0–99, default 3) in every round.
+It checks the same threshold against the median savings for AB and BA
+separately. Identical instruction bytes never qualify. This conservative
+rule is a screening heuristic. It provides no statistical confidence bound.
+
+Among qualifying changes, `preferred_trial` favors the largest worst-round
+saving, breaking equal margins by smaller code size and then trial order.
+Zero keeps the original. `all_workloads` lists alternatives that cleared the
+rule on every timed input. An empty list can mean different inputs favor
+different builds. A failed trial zero blocks the comparison. Confirm any
+choice using representative data and several independent runs on the target.
 
 For each workload, `tradeoffs` lists the passing builds on the size/time
 Pareto frontier. It keeps a build if no other trial is both at least as fast

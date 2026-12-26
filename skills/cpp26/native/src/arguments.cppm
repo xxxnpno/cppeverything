@@ -46,7 +46,7 @@ auto parse(const cppe::Strings& input) -> Arguments {
                                        "--max-branches", "--max-bytes", "--loop",
                                        "--mca-cpu",      "--llvm-mca",  "--objdump",
                                        "--source",       "--profile",   "--variant",
-                                       "--html"};
+                                       "--rounds",       "--min-gain",  "--html"};
     Arguments result;
     bool literal{};
     for (std::size_t index = 1; index < input.size(); ++index) {

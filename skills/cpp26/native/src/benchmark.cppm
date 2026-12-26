@@ -130,8 +130,9 @@ auto command_words(std::string_view command, bool win32) -> Strings {
 }
 
 auto build_flags(const Json& row) -> Strings {
-    const auto words = row.contains("arguments") ? row.at("arguments").get<Strings>()
-                                                : command_words(row.at("command").get<std::string>(), windows());
+    const auto words = row.contains("arguments")
+                           ? row.at("arguments").get<Strings>()
+                           : command_words(row.at("command").get<std::string>(), windows());
     if (words.empty()) {
         throw std::invalid_argument("Empty compiler command");
     }
@@ -142,8 +143,9 @@ auto build_flags(const Json& row) -> Strings {
             throw std::invalid_argument("Cannot verify flags hidden in a compiler response file");
         }
         if (!operand && word.starts_with('-')) {
-            constexpr std::string_view takes_value[]{"-o", "-x", "-D", "-U", "-I", "-iquote", "-isystem",
-                                                    "-include", "-imacros", "-MT", "-MF", "-MQ", "-isysroot"};
+            constexpr std::string_view takes_value[]{"-o",      "-x",       "-D",       "-U",       "-I",
+                                                     "-iquote", "-isystem", "-include", "-imacros", "-MT",
+                                                     "-MF",     "-MQ",      "-isysroot"};
             operand = std::ranges::contains(takes_value, std::string_view(word));
             flags.push_back(word);
         } else {
@@ -215,7 +217,8 @@ auto validate_commands(const Json& commands, const Options& options, const fs::p
         }
         if (!options.source.empty() && fs::equivalent(file, root / options.source)) {
             if (source_object) {
-                throw std::invalid_argument("Multiple objects for the requested source. Select a unique unit.");
+                throw std::invalid_argument(
+                    "Multiple objects for the requested source. Select a unique unit.");
             }
             source_object = directory / path_from(row.at("output").get<std::string>());
         }
@@ -264,7 +267,7 @@ auto kernel_address(const Json& function) -> std::uint64_t {
     return assembly::unsigned_number(std::string_view(address).substr(2), 16);
 }
 
-auto run(const Context& context, const fs::path& project, const Options& options) -> Json {
+auto prepare(const Context& context, const fs::path& project, const Options& options) -> Json {
     validate_schedule(options.runs, options.warmup);
     const auto root = resolved(project);
     const auto before = inputs(root);
@@ -296,9 +299,8 @@ auto run(const Context& context, const fs::path& project, const Options& options
         result["exit_code"] = 1;
         result["status"] = "failed";
     };
-    result["verification"] =
-        verify(context, root, options.compiler, "Release", false, options.build, options.timeout, std::nullopt,
-               &before);
+    result["verification"] = verify(context, root, options.compiler, "Release", false, options.build,
+                                    options.timeout, std::nullopt, &before);
     const auto& proof = result.at("verification");
     if (!proof.at("ok").get<bool>()) {
         for (const auto& stage : proof.at("stages").as_array()) {
@@ -354,9 +356,37 @@ auto run(const Context& context, const fs::path& project, const Options& options
         const Strings command{path_text(binary), std::to_string(options.runs), std::to_string(options.warmup),
                               a, b};
         result["command"] = command;
-        if (inputs(root) != before) {
-            throw std::runtime_error("Project inputs changed during verification");
-        }
+        result["status"] = "ready";
+    } catch (const std::exception& error) {
+        result["error"] = error.what();
+    }
+    return result;
+}
+
+auto check_inputs(const Json& result, const fs::path& root, const fs::path& binary) -> void {
+    const auto& artifacts = result.at("verification").at("artifacts");
+    if (file_hash(binary) != artifacts.at("benchmark_sha256").get<std::string>() ||
+        file_hash(binary.parent_path() / "compile_commands.json") !=
+            artifacts.at("compile_commands_sha256").get<std::string>() ||
+        inputs(root) != result.at("inputs")) {
+        throw std::runtime_error("Binary, compiler commands or project inputs changed since verification");
+    }
+}
+
+// One process per round. Keep the executable checked by CTest and recheck
+// its identity before and after each run, even if some other trial failed.
+auto measure(Json& result, const fs::path& root, const Options& options) -> void {
+    result["ok"] = false;
+    result["exit_code"] = 2;
+    result["status"] = "blocked";
+    result["bindings"]["verified"] = false;
+    result["benchmarks"] = Json::array();
+    result.erase("execution");
+    try {
+        const auto command = result.at("command").get<Strings>();
+        const auto binary = path_from(command.front());
+        check_inputs(result, root, binary);
+        const auto plan = read_plan(root / "workload.txt");
         const auto observed = observe(command, root, {}, options.timeout);
         const auto message = trim(utf8_encode(utf8_decode(observed.err.substr(0, 2000), true)));
         result["execution"] =
@@ -364,25 +394,33 @@ auto run(const Context& context, const fs::path& project, const Options& options
                  {"failure", observed.failure ? Json(*observed.failure) : Json(nullptr)},
                  {"stderr", message},
                  {"detail", observed.detail}};
-        if (file_hash(binary) != digest || inputs(root) != before || read_bytes(database) != raw) {
-            throw std::runtime_error("Binary, compiler commands or project inputs changed during timing");
-        }
+        check_inputs(result, root, binary);
         if (observed.failure || observed.returncode != 0 || !observed.err.empty()) {
             if (observed.returncode == 1 && !observed.failure) {
-                failed();
+                result["exit_code"] = 1;
+                result["status"] = "failed";
             }
             result["error"] =
                 observed.failure.value_or(message.empty() ? "Benchmark process failed" : message);
-            return result;
+            return;
         }
-        result["benchmarks"] =
-            measurements(observed.out, plan, options.runs, options.warmup, "binding " + a + " " + b);
+        const auto& bindings = result.at("bindings");
+        const auto signature = "binding " + bindings.at("baseline").get<std::string>() + " " +
+                               bindings.at("candidate").get<std::string>();
+        result["benchmarks"] = measurements(observed.out, plan, options.runs, options.warmup, signature);
         result["bindings"]["verified"] = true;
         result["status"] = "passed";
         result["ok"] = true;
         result["exit_code"] = 0;
     } catch (const std::exception& error) {
         result["error"] = error.what();
+    }
+}
+
+auto run(const Context& context, const fs::path& project, const Options& options) -> Json {
+    auto result = prepare(context, project, options);
+    if (result.at("status").get<std::string>() == "ready") {
+        measure(result, resolved(project), options);
     }
     return result;
 }

@@ -122,6 +122,39 @@ auto show_benchmark(const Json& report) -> void {
     std::cout << report.at("scope").get<std::string>() << '\n';
 }
 
+auto show_selection(const Json& report) -> void {
+    const auto& selection = report.at("selection");
+    std::cout << "\nComparison with trial 0 over " << report.at("rounds").dump() << " round(s)\n";
+    if (selection.at("status").get<std::string>() != "compared") {
+        std::cout << "No recommendation (" << selection.at("status").get<std::string>() << ").\n";
+        return;
+    }
+    const auto name = [&](std::size_t index) {
+        const auto& trial = report.at("trials")[index];
+        return path_text(path_from(trial.at("implementation").get<std::string>()).filename()) + " / " +
+               trial.at("profile").get<std::string>();
+    };
+    std::cout << "Original  " << name(0) << ". Minimum time saving "
+              << selection.at("min_gain_percent").dump() << "% in every round and both order medians.\n";
+    for (const auto& row : selection.at("workloads").as_array()) {
+        const auto choice = row.at("preferred_trial").get<std::size_t>();
+        std::cout << row.at("id").get<std::string>() << "  "
+                  << (choice ? "prefer " + name(choice) : "keep original") << '\n';
+        for (const auto& item : row.at("comparisons").as_array()) {
+            std::cout << "  " << name(item.at("trial").get<std::size_t>()) << "  "
+                      << item.at("reason").get<std::string>() << ", median saving "
+                      << item.at("median_gain_percent").get<double>() << "%, worst "
+                      << item.at("worst_gain_percent").get<double>() << "%\n";
+        }
+    }
+    if (selection.at("all_workloads").empty()) {
+        std::cout << "No change qualified on every workload.\n";
+    }
+    for (const auto& index : selection.at("all_workloads").as_array()) {
+        std::cout << "Qualified on every workload  " << name(index.get<std::size_t>()) << '\n';
+    }
+}
+
 export auto assembly_cli(const Context& context, const Arguments& args) -> int {
     if (args.positional.size() != 3) {
         throw std::invalid_argument("Expected asm ACTION PATH. See cppe asm --help");
@@ -151,7 +184,10 @@ export auto assembly_cli(const Context& context, const Arguments& args) -> int {
                                       "--max-instructions",
                                       "--max-branches"};
         if (action == "sweep") {
-            allowed.insert({"--profile", "--variant", "--source"});
+            allowed.insert({"--profile", "--variant", "--source", "--rounds", "--min-gain"});
+            if (args.has("--min-gain") && integer_option(args, "--rounds", 4) == 1) {
+                throw std::invalid_argument("--min-gain requires a repeated sweep");
+            }
         } else {
             allowed.insert("--build-dir");
         }
@@ -169,10 +205,12 @@ export auto assembly_cli(const Context& context, const Arguments& args) -> int {
         if (args.has("--build-dir")) {
             options.build = path_from(args.get("--build-dir"));
         }
-        result = action == "bench"
-                     ? bench::run(context, path, options)
-                     : bench::sweep(context, path, options, args.get("--source", "src/total.cpp"),
-                                    args.many("--variant"), args.many("--profile"));
+        result =
+            action == "bench"
+                ? bench::run(context, path, options)
+                : bench::sweep(context, path, options, args.get("--source", "src/total.cpp"),
+                               args.many("--variant"), args.many("--profile"),
+                               integer_option(args, "--rounds", 4), integer_option(args, "--min-gain", 3));
     } else {
         throw std::invalid_argument("Unknown asm action: " + action);
     }
@@ -207,6 +245,7 @@ export auto assembly_cli(const Context& context, const Arguments& args) -> int {
                           << point.at("mad_ns_per_call").get<double>() << " ns\n";
             }
         }
+        show_selection(result);
         std::cout << result.at("code_groups").size() << " distinct successful code hashes. "
                   << result.at("scope").get<std::string>() << '\n';
     }

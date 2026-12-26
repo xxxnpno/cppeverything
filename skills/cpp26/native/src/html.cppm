@@ -183,7 +183,11 @@ auto sample_table(const Json& row, bool process) -> std::string {
         }
     } else {
         for (const auto& pair : row.at("samples").as_array()) {
-            sample(pair.at("order").get<std::string>(), pair.at("baseline_ns"), pair.at("candidate_ns"));
+            auto order = pair.at("order").get<std::string>();
+            if (pair.contains("round")) {
+                order = "R" + numeric(pair, "round") + " · " + order;
+            }
+            sample(order, pair.at("baseline_ns"), pair.at("candidate_ns"));
         }
     }
     const auto& order = row.at("median_ratio_by_order");
@@ -271,6 +275,10 @@ auto port_results(const Json& report) -> std::string {
 }
 
 auto schedule_text(const Json& schedule) -> std::string {
+    if (schedule.contains("rounds")) {
+        return numeric(schedule, "rounds") + " × " + numeric(schedule, "runs_per_round") +
+               " pairs per workload · " + numeric(schedule, "warmup_per_round") + " warmup pairs per round";
+    }
     return numeric(schedule, "runs") + " pairs per workload · " + numeric(schedule, "warmup") +
            (schedule.at("warmup").get<int>() == 1 ? " warmup pair" : " warmup pairs");
 }
@@ -294,9 +302,92 @@ auto summary(const Json& report, const std::string& id) -> std::string {
     return metrics(code) + timings(report) + instructions(code, id);
 }
 
+auto build_link(const Json& trials, std::size_t index) -> std::string {
+    const auto& trial = trials[index];
+    const auto file = path_from(trial.at("implementation").get<std::string>()).filename();
+    return "<a href=\"#build" + std::to_string(index) + "\">" + escape(path_text(file)) + " · " +
+           field(trial, "profile") + "</a>";
+}
+
+auto selection_summary(const Json& report) -> std::string {
+    const auto& selection = report.at("selection");
+    const auto& trials = report.at("trials");
+    std::string html = "<section><h2>Comparison with the original</h2>";
+    const auto status = field(selection, "status");
+    if (status != "compared") {
+        html += "<p>";
+        if (status == "single-round") {
+            html += "Exploratory run. Use at least four rounds for a recommendation.";
+        } else if (status == "reference-failed") {
+            html += "The original failed verification or timing. No replacement can be recommended.";
+        } else {
+            html += "No alternative completed all the checks and measurements.";
+        }
+        return html + "</p></section>";
+    }
+    html += "<p class=note>Trial 0 is " + build_link(trials, 0) +
+            ". Compare candidate time per call across builds. A change must save at least " +
+            numeric(selection, "min_gain_percent") +
+            "% in every round and in both order medians. "
+            "Identical function bytes never qualify.</p><div class=grid>";
+    std::string table = "<div class=scroll tabindex=0><table><thead><tr><th>Workload</th><th>Build</th>"
+                        "<th>Verdict</th><th>Median</th><th>Worst</th><th>AB</th><th>BA</th>";
+    for (int i = 1; i <= report.at("rounds").get<int>(); ++i) {
+        table += "<th>R" + std::to_string(i) + "</th>";
+    }
+    table += "</tr></thead><tbody>";
+    for (const auto& row : selection.at("workloads").as_array()) {
+        const auto choice = row.at("preferred_trial").get<std::size_t>();
+        html += "<div class=\"box decision\"><span class=label>" + field(row, "id") + "</span>";
+        if (!choice) {
+            html += "<h3>Keep the original</h3><p class=note>No alternative cleared every check.</p>";
+        }
+        for (const auto& item : row.at("comparisons").as_array()) {
+            const auto index = item.at("trial").get<std::size_t>();
+            const auto link = build_link(trials, index);
+            const auto gain = [&](std::string_view key) { return number(item.at(key).get<double>()) + "%"; };
+            if (index == choice) {
+                html += "<h3>" + link + "</h3><p><strong>" + gain("median_gain_percent") +
+                        " less time</strong> · " + gain("worst_gain_percent") + " in the worst round</p>";
+            }
+            const auto reason = replace_all(field(item, "reason"), "-", " ");
+            table += "<tr><td>" + field(row, "id") + "</td><td>" + link + "</td><td>" + reason + "</td>";
+            for (const auto key :
+                 {"median_gain_percent", "worst_gain_percent", "ab_gain_percent", "ba_gain_percent"}) {
+                table += "<td>" + gain(key) + "</td>";
+            }
+            for (const auto& value : item.at("round_gain_percent").as_array()) {
+                table += "<td>" + number(value.get<double>()) + "%</td>";
+            }
+            table += "</tr>";
+        }
+        html += "</div>";
+    }
+    html += "</div><p>";
+    if (selection.at("all_workloads").empty()) {
+        html += "No single change cleared the threshold for every workload.";
+    } else {
+        html += "<strong>Qualified on every workload</strong>";
+        for (const auto& index : selection.at("all_workloads").as_array()) {
+            html += " · " + build_link(trials, index.get<std::size_t>());
+        }
+    }
+    html += "</p><details class=panel><summary>Round-by-round evidence</summary>"
+            "<p class=note>Positive percentages mean less time than trial 0. AB and BA compare the "
+            "candidate when it runs second and first inside each process. Choices favor the largest "
+            "worst-round saving, then the smaller function.</p>" +
+            table +
+            "</tbody></table></div>"
+            "<p class=note>Process order by trial number</p>";
+    for (const auto& order : report.at("round_order").as_array()) {
+        html += "<code>" + escape(order.dump()) + "</code> ";
+    }
+    return html + "</details></section>";
+}
+
 auto sweep(const Json& report) -> std::string {
     const auto& trials = report.at("trials").as_array();
-    std::string html;
+    std::string html = selection_summary(report);
     if (!report.at("tradeoffs").empty()) {
         html += "<section><h2>Size and time tradeoffs</h2><p class=note>Each row is a passing build. No "
                 "other build improves its size or median time without making the other worse. "
@@ -344,7 +435,7 @@ auto sweep(const Json& report) -> std::string {
             escape(path_text(path_from(trial.at("implementation").get<std::string>()).filename()));
         const auto profile = field(trial, "profile");
         const auto& result = trial.at("result");
-        html += "<tr><td>" + label + "</td><td>" + profile + "</td>";
+        html += "<tr><td>" + std::to_string(index) + " · " + label + "</td><td>" + profile + "</td>";
         if (result.at("ok").get<bool>()) {
             const auto& code = result.at("assembly").at("candidate");
             html += "<td>" + numeric(code.at("metrics"), "bytes") + "</td><td><code>" +
@@ -357,8 +448,9 @@ auto sweep(const Json& report) -> std::string {
                     "</td>";
         }
         html += "</tr>";
-        panels += "<details class=panel id=build" + std::to_string(index) + "><summary>" + label + " · " +
-                  profile + " · " + field(result, "status") + "</summary>";
+        panels += "<details class=panel id=build" + std::to_string(index) + "><summary>" +
+                  std::to_string(index) + " · " + label + " · " + profile + " · " + field(result, "status") +
+                  "</summary>";
         if (result.at("ok").get<bool>()) {
             panels += "<p class=note>" + timing_context(result) + "</p>";
         }
@@ -385,7 +477,9 @@ export auto render(const Context& context, const Json& report) -> std::string {
         contents = port_results(report);
     } else if (kind == "assembly-sweep") {
         title = "Optimization sweep";
-        subtitle = std::to_string(report.at("trials").size()) + " trials · " +
+        subtitle = numeric(report, "rounds") +
+                   (report.at("rounds").get<int>() == 1 ? " round · " : " rounds · ") +
+                   std::to_string(report.at("trials").size()) + " trials · " +
                    std::to_string(report.at("code_groups").size()) + " distinct passing code hashes";
         contents = sweep(report);
     } else if (kind == "kernel-benchmark") {

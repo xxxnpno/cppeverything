@@ -1,8 +1,10 @@
 """Run a copied plugin's kernel workflow on real x86-64 artifacts. No speed gate."""
 import argparse
 import json
+import math
 import os
 from pathlib import Path
+from statistics import median
 import subprocess
 import sys
 import tempfile
@@ -31,6 +33,54 @@ def independent_oracle(path):
         seen.add(name)
     if len(seen) != 512 or not {"short", "mixed", "positive", "tail-33", "tail-65537"} <= seen:
         raise AssertionError("Incomplete workload")
+
+
+def check_selection(report):
+    """Recompute the selection from raw candidate timings, independently of the CLI."""
+    selection = report["selection"]
+    assert selection["status"] == "compared" and selection["reference_trial"] == 0
+    assert report["rounds"] == 4 and selection["min_gain_percent"] == 3
+    valid = [index for index, trial in enumerate(report["trials"]) if trial["result"]["ok"]]
+    assert valid == [0, 1, 2]
+    schedule = report["round_order"]
+    assert schedule == [[0, 1, 2, 4], [4, 2, 1, 0], [1, 2, 0], [0, 2, 1]]
+    results = [trial["result"] for trial in report["trials"]]
+    code = [results[i]["assembly"]["candidate"] for i in valid]
+    common = set(valid[1:])
+    assert len(selection["workloads"]) == 3
+    for pos, decision in enumerate(selection["workloads"]):
+        readings = [results[i]["benchmarks"][pos] for i in valid]
+        assert all(row["id"] == decision["id"] for row in readings)
+        assert [x["trial"] for x in decision["comparisons"]] == valid[1:]
+        for row in readings:
+            assert [pair["order"] for pair in row["samples"]] == ["AB", "BA", "AB"] * 4
+            assert [pair["round"] for pair in row["samples"]] == [i for i in range(1, 5) for _ in range(3)]
+            assert median(p["candidate_ns"] for p in row["samples"]) / row["calls"] == row["candidate"]["median_ns_per_call"]
+
+        def clock(trial, turn, order):
+            return median(p["candidate_ns"] for p in readings[trial]["samples"]
+                          if p["round"] == turn and (not order or p["order"] == order))
+
+        eligible = []
+        for comparison in decision["comparisons"]:
+            index = comparison["trial"]
+
+            def reductions(order=None):
+                return [100 * (1 - clock(index, r, order) / clock(0, r, order)) for r in range(1, 5)]
+
+            gains = reductions()
+            ab, ba = median(reductions("AB")), median(reductions("BA"))
+            assert all(math.isclose(x, y, abs_tol=1e-10)
+                       for x, y in zip(gains, comparison["round_gain_percent"], strict=True))
+            for key, value in (("worst", min(gains)), ("median", median(gains)), ("ab", ab), ("ba", ba)):
+                assert math.isclose(value, comparison[f"{key}_gain_percent"], abs_tol=1e-10)
+            qualifies = min(*gains, ab, ba) >= 3 and code[index]["code_sha256"] != code[0]["code_sha256"]
+            assert qualifies == comparison["qualified"]
+            if qualifies:
+                eligible.append((-min(gains), code[index]["metrics"]["bytes"], index))
+        common.intersection_update(item[2] for item in eligible)
+        assert decision["preferred_trial"] == (min(eligible)[2] if eligible else 0)
+    assert sorted(common) == selection["all_workloads"]
 
 
 def exercise(root: Path, args, evidence: dict) -> None:
@@ -206,15 +256,39 @@ def exercise(root: Path, args, evidence: dict) -> None:
     if args.sweep:
         alternate = root / "dropped tail.cpp"
         alternate.write_text(original.replace(marker, tail + marker), encoding="utf-8")
+        # This implementation passes CTest and the first timed process. Its next
+        # process sees the marker in the isolated trial and returns a wrong value.
+        changed = root / "second round.cpp"
+        # Isolate I/O so GCC's split exception paths do not add a cold clone of the selected kernel.
+        helper = """[[gnu::noinline]] auto timed_before() noexcept -> bool {
+    static int seen{};
+    if (seen == 0 && std::filesystem::exists("timed.marker")) { return true; }
+    if (++seen == 2) { std::ofstream("timed.marker") << '1'; }
+    return false;
+}
+
+"""
+        mutation = """    if (values.size() == 8 && values.front() == 7 && timed_before()) {
+        return std::int64_t{0};
+    }
+"""
+        altered = original.replace("auto checked_total(", helper + "auto checked_total(")
+        changed.write_text(altered.replace(marker, mutation + marker), encoding="utf-8")
         variants = [project / "variants" / f"group{width}.cpp" for width in (4, 8)]
         for width, path in zip((4, 8), variants, strict=True):
             require(f"values.first<{width}>()" in path.read_text(encoding="utf-8"),
                     "Missing grouped implementation in the generated project")
         trials = run("sweep", "asm", "sweep", project, "--cxx", args.cxx, "--objdump", args.objdump,
                      "--variant", variants[0], "--variant", variants[1],
-                     "--variant", alternate, "--runs", 3, "--warmup", 0, "--json",
+                     "--variant", alternate, "--variant", changed, "--runs", 3, "--warmup", 0,
+                     "--rounds", 4, "--min-gain", 3, "--json",
                      "--html", root / "sweep.html", expected=1)
-        passed, group4, group8, failed = (trial["result"] for trial in trials["trials"])
+        passed, group4, group8, failed, later = (trial["result"] for trial in trials["trials"])
+        require(later.get("failed_round") == 2 and not later["benchmarks"] and not later["ok"],
+                "A later failure must invalidate all earlier measurements for that build")
+        check_selection(trials)
+        require("Round-by-round evidence" in (root / "sweep.html").read_text(encoding="utf-8"),
+                "Missing comparison report")
         require(all(result["ok"] for result in (passed, group4, group8))
                 and not failed["benchmarks"] and "tail-33" in failed["error"]
                 and sorted(i for group in trials["code_groups"].values() for i in group) == [0, 1, 2],

@@ -237,4 +237,53 @@ export auto measurements(std::string_view output, const Plan& plan, int runs, in
     }
     return records;
 }
+
+// Keep every raw pair and the per-process medians. AB starts afresh in
+// each process, including when a round has an odd number of observations.
+export auto pool_rounds(std::vector<Json> rounds) -> Json {
+    if (rounds.empty() || rounds.front().empty()) {
+        throw std::invalid_argument("No complete rounds to summarize");
+    }
+    Json totals = Json::array();
+    for (std::size_t test{}; test < rounds.front().size(); ++test) {
+        const auto& first = rounds.front()[test];
+        const auto count = first.at("samples").size();
+        const auto calls = first.at("calls").get<std::uint64_t>();
+        Json row{
+            {"id", first.at("id")},           {"calls", calls},          {"elements", first.at("elements")},
+            {"round_medians", Json::array()}, {"warmup", Json::array()}, {"samples", Json::array()}};
+        Samples before, after;
+        for (std::size_t i{}; i < rounds.size(); ++i) {
+            auto& current = rounds[i][test];
+            if (rounds[i].size() != rounds.front().size() || current.at("id") != row.at("id") ||
+                current.at("calls") != row.at("calls") || current.at("elements") != row.at("elements") ||
+                current.at("samples").size() != count) {
+                throw std::invalid_argument("Inconsistent workloads between benchmark rounds");
+            }
+            Samples ab, ba;
+            for (const auto& pair : current.at("samples").as_array()) {
+                before.push_back(pair.at("baseline_ns").get<double>());
+                after.push_back(pair.at("candidate_ns").get<double>());
+                (pair.at("order").get<std::string>() == "AB" ? ab : ba).push_back(after.back());
+            }
+            row["round_medians"].push_back(
+                Json{{"round", i + 1},
+                     {"baseline_ns_per_call", current.at("baseline").at("median_ns_per_call")},
+                     {"candidate_ns_per_call", current.at("candidate").at("median_ns_per_call")},
+                     {"candidate_ab_ns_per_call", median(std::move(ab)) / static_cast<double>(calls)},
+                     {"candidate_ba_ns_per_call", median(std::move(ba)) / static_cast<double>(calls)}});
+            for (const auto key : {"warmup", "samples"}) {
+                for (auto& pair : current[key].as_array()) {
+                    pair["round"] = i + 1;
+                    row[key].push_back(std::move(pair));
+                }
+            }
+        }
+        row["baseline"] = timing_stats(before, calls);
+        row["candidate"] = timing_stats(after, calls);
+        paired_summary(row, before, after, count);
+        totals.push_back(std::move(row));
+    }
+    return totals;
+}
 }

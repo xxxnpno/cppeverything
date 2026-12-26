@@ -3,6 +3,7 @@ import std;
 import cppe.common;
 import cppe.metrics;
 import cppe.benchmark;
+export import cppe.selection;
 
 namespace cppe::bench {
 auto profile_flags(std::string_view profile) -> Strings {
@@ -90,8 +91,9 @@ auto stage_trial(const fs::path& trial, const fs::path& root, const Json& snapsh
 }
 
 export auto sweep(const Context& context, const fs::path& project, Options options, const std::string& source,
-                  const Strings& variants, Strings profiles) -> Json {
+                  const Strings& variants, Strings profiles, int rounds, int minimum_gain) -> Json {
     validate_schedule(options.runs, options.warmup);
+    validate_rounds(rounds, minimum_gain);
     const auto root = resolved(project);
     const auto before = inputs(root);
     if (!source.starts_with("src/") || !source.ends_with(".cpp") || !before.contains(source) ||
@@ -120,24 +122,21 @@ export auto sweep(const Context& context, const fs::path& project, Options optio
     if (sources.size() == 1 && profiles.size() == 1) {
         throw std::invalid_argument("A sweep needs two profiles or implementations");
     }
-    Json trials = Json::array(), groups = Json::object();
     const auto started = timestamp();
-    int status{};
+    const TemporaryDirectory workspace("cppe-sweep-");
+    const auto directory = [&](std::size_t index) { return workspace.path() / std::to_string(index); };
+    Json trials = Json::array(), groups = Json::object(), schedule = Json::array();
+    std::vector<std::size_t> ready;
+    // Finish compilation and disassembly for every build before starting any timers.
     for (const auto& variant : sources) {
         for (const auto& profile : profiles) {
-            TemporaryDirectory trial("cppe-sweep-");
+            const auto path = directory(trials.size());
             options.profile_flags = profile_flags(profile);
-            stage_trial(trial.path(), root, before, variant, source, options.profile_flags);
-            auto result = run(context, trial.path(), options);
-            if (result.at("ok").get<bool>()) {
-                const auto digest =
-                    result.at("assembly").at("candidate").at("code_sha256").get<std::string>();
-                if (!groups.contains(digest)) {
-                    groups[digest] = Json::array();
-                }
-                groups[digest].push_back(trials.size());
+            stage_trial(path, root, before, variant, source, options.profile_flags);
+            auto result = prepare(context, path, options);
+            if (result.at("status").get<std::string>() == "ready") {
+                ready.push_back(trials.size());
             }
-            status = std::max(status, result.at("exit_code").get<int>());
             trials.push_back(Json{{"implementation", path_text(variant.file)},
                                   {"sha256", variant.digest},
                                   {"profile", profile},
@@ -145,23 +144,67 @@ export auto sweep(const Context& context, const fs::path& project, Options optio
                                   {"result", std::move(result)}});
         }
     }
+
+    std::vector<std::vector<Json>> samples(trials.size());
+    for (int round{}; round < rounds; ++round) {
+        Json order = Json::array();
+        for (const auto index : trial_order(ready, round)) {
+            auto& result = trials[index]["result"];
+            if (result.contains("failed_round")) {
+                continue;
+            }
+            order.push_back(index);
+            measure(result, directory(index), options);
+            if (!result.at("ok").get<bool>()) {
+                result["failed_round"] = round + 1;
+                samples[index].clear();
+                continue;
+            }
+            samples[index].push_back(std::move(result["benchmarks"]));
+            result["benchmarks"] = Json::array();
+        }
+        schedule.push_back(std::move(order));
+    }
+    int status{};
+    for (std::size_t index{}; index < trials.size(); ++index) {
+        auto& result = trials[index]["result"];
+        status = std::max(status, result.at("exit_code").get<int>());
+        if (!result.at("ok").get<bool>()) {
+            continue;
+        }
+        result["benchmarks"] = pool_rounds(std::move(samples[index]));
+        result["rounds"] = rounds;
+        result["runs_per_round"] = options.runs;
+        result["warmup_per_round"] = options.warmup;
+        result["runs"] = rounds * options.runs;
+        result["warmup"] = rounds * options.warmup;
+        const auto digest = result.at("assembly").at("candidate").at("code_sha256").get<std::string>();
+        if (!groups.contains(digest)) {
+            groups[digest] = Json::array();
+        }
+        groups[digest].push_back(index);
+    }
     if (before != inputs(root) || !std::ranges::all_of(sources, [](const Variant& item) {
             return file_hash(item.file) == item.digest;
         })) {
         throw std::runtime_error("Original benchmark inputs changed during the sweep");
     }
     auto choices = tradeoffs(trials);
+    auto decisions = selection(trials, rounds, minimum_gain);
     return {{"schema_version", 1},
             {"kind", "assembly-sweep"},
             {"source", source},
             {"inputs", before},
             {"timestamp_utc", started},
+            {"rounds", rounds},
+            {"round_order", std::move(schedule)},
+            {"selection", std::move(decisions)},
             {"tradeoffs", std::move(choices)},
             {"trials", std::move(trials)},
             {"code_groups", std::move(groups)},
             {"ok", status == 0},
             {"exit_code", status},
-            {"scope", "Flags apply to the whole build. Trials run separately. Observed medians can vary with "
-                      "noise. Repeat close results on the deployment CPU."}};
+            {"scope", "Flags apply to the whole build. Each round measures separate processes. "
+                      "Confirm the result on the deployment CPU and workload."}};
 }
 }

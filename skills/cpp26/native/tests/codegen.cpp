@@ -139,14 +139,18 @@ auto instructions() -> void {
 
 auto flags() -> void {
     using cppe::Strings;
-    const auto flags = bench::build_flags(Json{{"command", R"("compiler path" -O3 "-O0" -DMSG="a -O1 b" -I "-O2")"}});
+    const auto flags =
+        bench::build_flags(Json{{"command", R"("compiler path" -O3 "-O0" -DMSG="a -O1 b" -I "-O2")"}});
     require(flags == Strings{"-O3", "-O0", "-DMSG=a -O1 b", "-I"}, "Quoted compiler flags and operands");
     require(bench::build_flags(Json{{"arguments", Strings{"g++", "-O3", "a -O2 b", "-flto"}}}) ==
-                Strings{"-O3", "-flto"}, "Explicit compilation database arguments");
+                Strings{"-O3", "-flto"},
+            "Explicit compilation database arguments");
     require(bench::command_words(R"(g++ '-O0' "a \"path\"" a\ b)", false) ==
-                Strings{"g++", "-O0", "a \"path\"", "a b"}, "POSIX command words");
+                Strings{"g++", "-O0", "a \"path\"", "a b"},
+            "POSIX command words");
     require(bench::command_words(R"("C:\Program Files\g++.exe" -O2 "a\\")", true) ==
-                Strings{R"(C:\Program Files\g++.exe)", "-O2", "a\\"}, "Windows paths and backslashes");
+                Strings{R"(C:\Program Files\g++.exe)", "-O2", "a\\"},
+            "Windows paths and backslashes");
     rejects([] { bench::build_flags(Json{{"command", "g++ -O3 @flags.rsp"}}); },
             "Opaque response files must not conceal effective compiler options");
     rejects([] { bench::command_words("g++ -O3 \"-O0", true); }, "Incomplete quotes");
@@ -182,12 +186,74 @@ auto tradeoffs() -> void {
     require(b.size() == 1 && b.front().at("trial") == Json(4), "Workloads have independent tradeoffs");
 }
 
+auto decisions() -> void {
+    using Order = std::vector<std::size_t>;
+    const Order ready{0, 2, 4};
+    require(bench::trial_order(ready, 0) == ready && bench::trial_order(ready, 1) == Order{4, 2, 0} &&
+                bench::trial_order(ready, 2) == Order{2, 4, 0} &&
+                bench::trial_order(ready, 3) == Order{0, 4, 2},
+            "Balance process order and skip failed builds");
+    for (const int count : {0, 2, 3, 5, 22}) {
+        rejects([&] { bench::validate_rounds(count, 3); }, "Invalid repetition count");
+    }
+    rejects([] { bench::validate_rounds(4, -1); }, "Negative threshold");
+    rejects([] { bench::validate_rounds(4, 100); }, "Impossible threshold");
+    Json trials = Json::array();
+    const auto add = [&](std::string_view code, int bytes, int time, int last, int ba) {
+        Json medians = Json::array();
+        for (int i = 1; i <= 4; ++i) {
+            medians.push_back(Json{{"round", i},
+                                   {"candidate_ns_per_call", i == 4 ? last : time},
+                                   {"candidate_ab_ns_per_call", time},
+                                   {"candidate_ba_ns_per_call", ba}});
+        }
+        Json result{{"ok", true}, {"benchmarks", Json::array()}};
+        result["assembly"]["candidate"]["code_sha256"] = code;
+        result["assembly"]["candidate"]["metrics"]["bytes"] = bytes;
+        result["benchmarks"].push_back(
+            Json{{"id", "long"}, {"elements", 32}, {"calls", 2}, {"round_medians", std::move(medians)}});
+        trials.push_back(Json{{"result", std::move(result)}});
+    };
+    add("original", 64, 100, 100, 100);
+    require(bench::selection(trials, 4, 3).at("status") == Json("no-alternatives"), "No comparison");
+    add("original", 64, 60, 60, 60);
+    add("noisy", 48, 62, 102, 62);
+    add("small change", 40, 98, 98, 98);
+    add("order effect", 48, 78, 78, 101);
+    trials.push_back(Json{{"result", Json{{"ok", false}}}});
+    const auto keep = bench::selection(trials, 4, 3);
+    const auto& row = keep.at("workloads").as_array().front();
+    const auto& comparisons = row.at("comparisons").as_array();
+    require(row.at("preferred_trial") == Json(0) && comparisons.size() == 4 &&
+                comparisons[0].at("reason") == Json("identical-code") &&
+                comparisons[1].at("reason") == Json("inconsistent") &&
+                comparisons[2].at("reason") == Json("below-threshold") &&
+                comparisons[3].at("reason") == Json("order-sensitive"),
+            "Weak or invalid evidence");
+    add("better", 42, 97, 97, 97);
+    add("consistent", 80, 90, 90, 90);
+    add("smaller", 52, 89, 90, 90);
+    const auto change = bench::selection(trials, 4, 3);
+    require(change.at("workloads").as_array().front().at("preferred_trial") == Json(8) &&
+                change.at("all_workloads").size() == 3,
+            "Prefer the best worst round, breaking ties by size");
+    require(bench::selection(trials, 1, 0).at("status") == Json("single-round"), "Exploration only");
+    trials[std::size_t{}]["result"]["ok"] = false;
+    require(bench::selection(trials, 4, 3).at("status") == Json("reference-failed"), "Failed reference");
+}
+
 auto timings() -> void {
     const bench::Plan plan{5, {{"small", 2, 4}}};
     const std::string text = "binding 99 100\nchecked 5\nsmall warmup 0 AB 10000 50000\n"
                              "small sample 0 AB 10 5\nsmall sample 1 BA 18 6\nsmall sample 2 AB 20 40\n";
     const auto data = bench::measurements(text, plan, 3, 1, "binding 99 100");
     const auto& row = data[std::size_t{}];
+    const auto pooled = bench::pool_rounds({data, data, data, data});
+    const auto& combined = pooled.as_array().front();
+    require(combined.at("median_ratio_by_order") == row.at("median_ratio_by_order") &&
+                combined.at("round_medians").size() == 4 && combined.at("samples").size() == 12 &&
+                combined.at("samples")[3].at("round") == Json(2) && combined.at("warmup").size() == 4,
+            "Pooling odd pair counts must preserve the order within each round");
     require(row.at("baseline").at("median_ns_per_call").get<double>() == 9.0 &&
                 row.at("candidate").at("mad_ns_per_call").get<double>() == 0.5,
             "Batch statistics exclude warmup");
@@ -233,6 +299,7 @@ auto main() -> int {
         timings();
         flags();
         tradeoffs();
+        decisions();
     } catch (const std::exception& error) {
         std::cerr << error.what() << '\n';
         return 1;

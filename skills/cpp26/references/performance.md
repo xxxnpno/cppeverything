@@ -24,7 +24,13 @@ No measured speedup may be claimed when no meaningful benchmark has been run.
 For a compiled hot function, [inspect its assembly](assembly.md) and check
 the calling context. Use `asm bench` to time paired in-process calls and
 `asm sweep` to compare alternative source files or whole-build GCC profiles
-in isolated directories. The example's fixtures test prefix overflow and
+in isolated directories. Put the current profile first, choose a meaningful
+minimum time saving before running, and use at least four rounds. Review the
+trial order, the slowest round relative to trial zero, the two call orders
+and the generated code. [Google Benchmark's interleaving guide](https://github.com/google/benchmark/blob/main/docs/random_interleaving.md)
+explains why running all repetitions for one build first can distort the
+comparison. This harness rotates and reverses the process order deterministically.
+The example's fixtures test prefix overflow and
 loop tails. Supply the actual product contract and representative inputs
 before drawing conclusions about another workload.
 

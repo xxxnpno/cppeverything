@@ -144,14 +144,21 @@ Run these commands with GNU objdump and a GCC x86-64 ELF or PE/COFF build.
 ```sh
 ./build/native/bin/cppe asm example ../sum-lab
 ./build/native/bin/cppe asm bench ../sum-lab --runs 21 --warmup 4 --html reports/sum.html --output reports/sum.json
-./build/native/bin/cppe asm sweep ../sum-lab --profile O2 --profile O3 --profile Os --html reports/flags.html
-./build/native/bin/cppe asm sweep ../sum-lab --variant ../sum-lab/variants/group4.cpp --variant ../sum-lab/variants/group8.cpp --html reports/loops.html
+./build/native/bin/cppe asm sweep ../sum-lab --profile release --profile O2 --profile O3 --profile Os --html reports/flags.html
+./build/native/bin/cppe asm sweep ../sum-lab --variant ../sum-lab/variants/group4.cpp --variant ../sum-lab/variants/group8.cpp --rounds 6 --min-gain 3 --html reports/loops.html
 ```
 
 On one GCC 16.2 x86-64 Linux Release build, the checked function went from
 **31 instructions to 16** and **104 bytes to 43**. The report shows the
 actual labels, bytes, branch targets, timings and raw samples. Open it offline.
 Use fresh report paths for each run.
+
+The [sweep report](skills/cpp26/references/assembly.md#read-a-sweep)
+compares each alternative to your original source under the first profile.
+By default it measures four rounds in alternating order. A change must save
+at least 3% in every round and in both call-order medians. Identical code,
+inconsistent results and failed checks cannot earn a recommendation.
+Check each workload before choosing. Use `--rounds 1` for a quick look.
 
 For a real application, start with a profile and find the linked hot function.
 Use the actual executable name and the exact demangled symbol if needed.
