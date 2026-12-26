@@ -310,9 +310,14 @@ auto schedule_text(const Json& schedule) -> std::string {
            (schedule.at("warmup").get<int>() == 1 ? " warmup pair" : " warmup pairs");
 }
 
+auto processor_label(const Json& environment) -> std::string {
+    const auto model = environment.value("processor", "");
+    return model.empty() ? "" : " · " + escape(model);
+}
+
 auto timing_context(const Json& report) -> std::string {
     const auto& compiler = report.at("verification").at("capabilities");
-    return field(report, "system") + " · " + field(report, "machine") + " · GCC " +
+    return field(report, "system") + " · " + field(report, "machine") + processor_label(report) + " · GCC " +
            field(compiler, "version") + " · Release · " + numeric(report, "cases") + " cases checked · " +
            schedule_text(report);
 }
@@ -482,6 +487,12 @@ auto sweep(const Json& report) -> std::string {
                   build_label(trials, index) + " · " + field(result, "status") + "</summary>";
         if (result.at("ok").get<bool>()) {
             panels += "<p class=note>" + timing_context(result) + "</p>";
+            if (const auto proof = result.find("source_evidence")) {
+                const auto owner = path_from(proof->at("definition").get<std::string>()).filename();
+                panels += "<p class=note>Linked from <code>" + escape(path_text(owner)) +
+                          "</code> · Object SHA-256 <code>" +
+                          field(proof->at("object"), "sha256").substr(0, 12) + "</code></p>";
+            }
         }
         panels += summary(result, "trial" + std::to_string(index)) + "</details>";
     }
@@ -497,8 +508,8 @@ export auto render(const Context& context, const Json& report) -> std::string {
     if (port) {
         title = field(report, "name");
         const auto& system = report.at("environment");
-        subtitle = field(system, "platform") + " · " + field(system, "machine") + " · " +
-                   std::to_string(report.at("cases").size()) +
+        subtitle = field(system, "platform") + " · " + field(system, "machine") + processor_label(system) +
+                   " · " + std::to_string(report.at("cases").size()) +
                    (report.at("cases").size() == 1 ? " behavior check" : " behavior checks");
         if (const auto schedule = report.find("schedule")) {
             subtitle += " · " + schedule_text(*schedule);
@@ -510,6 +521,9 @@ export auto render(const Context& context, const Json& report) -> std::string {
                    (report.at("rounds").get<int>() == 1 ? " round · " : " rounds · ") +
                    std::to_string(report.at("trials").size()) + " trials · " +
                    std::to_string(report.at("code_groups").size()) + " distinct passing code hashes";
+        if (!report.at("trials").empty()) {
+            subtitle += processor_label(report.at("trials").as_array().front().at("result"));
+        }
         contents = sweep(report);
     } else if (kind == "kernel-benchmark") {
         title = "Kernel comparison";

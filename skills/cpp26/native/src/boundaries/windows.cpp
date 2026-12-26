@@ -187,6 +187,16 @@ auto machine_description() -> std::string {
            : info.wProcessorArchitecture == PROCESSOR_ARCHITECTURE_ARM64 ? "ARM64"
                                                                          : "unknown";
 }
+auto read_processor_model() -> std::string {
+    std::array<wchar_t, 256> model{};
+    DWORD bytes = sizeof(model);
+    const auto status = RegGetValueW(HKEY_LOCAL_MACHINE, LR"(HARDWARE\DESCRIPTION\System\CentralProcessor\0)",
+                                     L"ProcessorNameString", RRF_RT_REG_SZ, nullptr, model.data(), &bytes);
+    if (status != ERROR_SUCCESS || bytes < sizeof(wchar_t) || bytes % sizeof(wchar_t) != 0) {
+        return {};
+    }
+    return utf8(std::wstring_view(model.data(), bytes / sizeof(wchar_t) - 1));
+}
 
 auto observe(const std::vector<std::string>& arguments, const std::filesystem::path& cwd,
              std::string_view input, double timeout, std::size_t output_limit,

@@ -65,6 +65,19 @@ auto member_digest(std::string_view archive, std::size_t offset) -> std::string 
     return sha256(archive.substr(offset, static_cast<std::size_t>(size)));
 }
 
+auto archiver(const fs::path& build) -> fs::path {
+    // An explicitly selected GCC installation need not be first on PATH.
+    constexpr std::string_view prefix = "CMAKE_AR:FILEPATH=";
+    const auto cache = read_text(build / "CMakeCache.txt");
+    for (auto line : cache | std::views::split('\n')) {
+        const std::string_view row(line);
+        if (row.starts_with(prefix) && row.size() > prefix.size()) {
+            return assembly::tool_path(row.substr(prefix.size()));
+        }
+    }
+    return assembly::tool_path("ar");
+}
+
 auto linked_definition(const fs::path& build, const fs::path& object, const Json& artifact,
                        const Json& artifacts, std::string_view name, double timeout) -> Json {
     const auto map = read_bytes(build / "cppe-sweep.map");
@@ -94,13 +107,14 @@ auto linked_definition(const fs::path& build, const fs::path& object, const Json
     if (!within(archive, build) || !fs::is_regular_file(archive)) {
         throw std::invalid_argument("Expected the candidate archive inside the trial build: " + owner);
     }
-    const auto listing =
-        assembly::tool_output({path_text(assembly::tool_path("ar")), "tO", path_text(archive)}, timeout);
+    const auto tool = path_text(archiver(build));
+    const auto listing = assembly::tool_output({tool, "tO", path_text(archive)}, timeout);
     const auto at = member_offset(listing, member);
     const auto linked = member_digest(read_bytes(archive), at);
     if (linked != artifact.at("sha256").get<std::string>()) {
         mismatch();
     }
+    evidence["archiver"] = tool;
     evidence["member_offset"] = at;
     evidence["member_sha256"] = linked;
     return evidence;

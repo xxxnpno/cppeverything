@@ -117,6 +117,19 @@ auto machine_description() -> std::string {
     utsname info{};
     return uname(&info) == 0 ? info.machine : "unknown";
 }
+auto read_processor_model() -> std::string {
+    std::ifstream cpuinfo("/proc/cpuinfo");
+    constexpr std::string_view key = "model name";
+    for (std::string line; std::getline(cpuinfo, line);) {
+        if (line.starts_with(key)) {
+            const auto colon = line.find_first_not_of(" \t", key.size());
+            if (colon != line.npos && line[colon] == ':') {
+                return line.substr(colon + 1);
+            }
+        }
+    }
+    return {};
+}
 
 auto observe(const std::vector<std::string>& arguments, const std::filesystem::path& cwd,
              std::string_view input, double timeout, std::size_t output_limit,

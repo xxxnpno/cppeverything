@@ -238,6 +238,40 @@ auto control_flow() -> void {
     rejects([&] { assembly::loop_source(counter, 1); }, "Never silently change a loop counter width");
 }
 
+auto repeated_strings() -> void {
+    for (const auto instruction :
+         {"f3 a4 rep movs BYTE PTR [rdi],BYTE PTR [rsi]", "f3 a6 repz cmps BYTE PTR [rsi],BYTE PTR [rdi]",
+          "f2 ae repnz scas al,BYTE PTR [rdi]", "f3 aa rep stos BYTE PTR [rdi],al",
+          "f3 ac rep lods al,BYTE PTR [rsi]", "f3 6c rep ins BYTE PTR [rdi],dx",
+          "f3 6e rep outs dx,BYTE PTR [rsi]"}) {
+        const auto text = std::string("0 <copy>:\n 0: ") + instruction +
+                          "\n 2: 83 ea 01 sub edx,0x1\n 5: 75 f9 jne 0 <copy>\n 7: c3 ret\n";
+        const auto code = assembly::decode(text, {"copy", 8});
+        require(code.at("back_edges").size() == 1, "Preserve the outer loop for inspection");
+        rejects([&] { assembly::loop_source(code, 1); },
+                "Do not model implicit repeats as a single operation");
+    }
+    const auto prefixed =
+        assembly::decode("0 <copy>:\n 0: f3 3e 67 48 a5 rep ds movs QWORD PTR [edi],QWORD PTR [esi]\n"
+                         " 5: 75 f9 jne 0 <copy>\n 7: c3 ret\n",
+                         {"copy", 8});
+    rejects([&] { assembly::loop_source(prefixed, 1); },
+            "Recognize repeat among segment, size and REX prefixes");
+    const auto plain = assembly::decode(R"(0 <plain>:
+ 0: a4             movs BYTE PTR [rdi],BYTE PTR [rsi]
+ 1: f3 0f 10 40 a4 movss xmm0,DWORD PTR [rax-0x5c]
+ 6: f2 0f 10 ca    movsd xmm1,xmm2
+ a: f3 90          pause
+ c: 75 f2          jne 0 <plain>
+ e: c3             ret
+)",
+                                        {"plain", 15});
+    const auto [source, count] = assembly::loop_source(plain, 1);
+    require(count == 5 && source.contains("movs BYTE PTR") && source.contains("movss xmm0") &&
+                source.contains("movsd xmm1") && source.contains("pause"),
+            "Keep plain string operations and mandatory F2 and F3 prefixes");
+}
+
 auto instructions() -> void {
     const assembly::Symbol total{"total", 8};
     const auto code = assembly::decode(body, total);
@@ -542,6 +576,7 @@ auto main() -> int {
         partitions();
         local_labels();
         control_flow();
+        repeated_strings();
         instructions();
         timings();
         flags();

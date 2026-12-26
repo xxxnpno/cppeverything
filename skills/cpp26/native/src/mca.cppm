@@ -3,6 +3,26 @@ import std;
 import cppe.common;
 import cppe.disassembly;
 
+namespace cppe::assembly {
+auto repeated_string(std::string_view bytes) -> bool {
+    // F2 and F3 can also be mandatory SIMD prefixes. Inspect the first
+    // opcode after legacy and REX prefixes, never an operand or displacement.
+    constexpr std::string_view prefixes[]{"26", "2e", "36", "3e", "64", "65", "66", "67", "f0"};
+    constexpr std::string_view strings[]{"6c", "6d", "6e", "6f", "a4", "a5", "a6",
+                                         "a7", "aa", "ab", "ac", "ad", "ae", "af"};
+    bool repeat{};
+    for (auto part : bytes | std::views::split(' ')) {
+        const auto byte = std::string_view(part);
+        if (byte == "f2" || byte == "f3") {
+            repeat = true;
+        } else if (!byte.starts_with('4') && !std::ranges::contains(prefixes, byte)) {
+            return repeat && std::ranges::contains(strings, byte);
+        }
+    }
+    return false;
+}
+}
+
 export namespace cppe::assembly {
 auto loop_source(const Json& code, int loop) -> std::pair<std::string, std::size_t> {
     const auto& edges = code.at("back_edges");
@@ -23,6 +43,9 @@ auto loop_source(const Json& code, int loop) -> std::pair<std::string, std::size
         line = trim(line.substr(0, line.find('#')));
         const auto kind = item.at("kind").get<std::string>();
         const auto mnemonic = item.at("mnemonic").get<std::string>();
+        if (repeated_string(item.at("bytes").get<std::string>())) {
+            throw std::invalid_argument("Cannot model the implicit repetitions of a string instruction");
+        }
         if ((kind == "conditional" || kind == "jump") && !line.starts_with(mnemonic + " ")) {
             // Rewriting e.g. addr32 loop would change which counter register is used.
             throw std::invalid_argument("Cannot preserve a prefixed branch in the selected loop");

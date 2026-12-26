@@ -1,5 +1,10 @@
 export module cppe.platform;
 import std;
+import cppe.data;
+
+namespace cppe {
+auto read_processor_model() -> std::string;
+}
 
 export namespace cppe {
 using Environment = std::map<std::string, std::string>;
@@ -27,6 +32,24 @@ auto create_report(const std::filesystem::path& path, std::string_view contents)
     -> bool;
 [[nodiscard]] auto platform_description() -> std::string;
 [[nodiscard]] auto machine_description() -> std::string;
+[[nodiscard]] auto processor_description() noexcept -> std::string {
+    // Missing or malformed optional hardware metadata must never block a benchmark.
+    try {
+        const auto raw = read_processor_model();
+        const auto first = raw.find_first_not_of(" \t");
+        if (first == raw.npos) {
+            return {};
+        }
+        auto model = raw.substr(first, raw.find_last_not_of(" \t") - first + 1);
+        if (std::ranges::any_of(model, [](unsigned char c) { return c < 32 || c == 127; })) {
+            return {};
+        }
+        validate_utf8(model);
+        return model;
+    } catch (...) {
+        return {};
+    }
+}
 [[nodiscard]] auto observe(const std::vector<std::string>& arguments, const std::filesystem::path& cwd,
                            std::string_view input = {}, double timeout = 10,
                            std::size_t output_limit = 8 * 1024 * 1024,

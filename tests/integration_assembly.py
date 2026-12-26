@@ -1,6 +1,8 @@
 """Run a copied plugin's kernel workflow on real x86-64 artifacts. No speed gate."""
 import argparse
+from fractions import Fraction
 import hashlib
+import html
 import json
 import math
 import os
@@ -9,7 +11,6 @@ from statistics import median
 import subprocess
 import sys
 import tempfile
-from fractions import Fraction
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tests/oracle"))
@@ -133,11 +134,13 @@ def exercise(root: Path, args, evidence: dict) -> None:
         run("sanitize", "verify", project, "--cxx", args.cxx, "--sanitize", "--json")
     benchmark = ["asm", "bench", project, "--cxx", args.cxx, "--objdump", args.objdump,
                  "--runs", "3", "--warmup", "1", "--json"]
-    html = root / "comparison.html"
-    report = run("release", *benchmark, "--html", html)
+    html_path = root / "comparison.html"
+    report = run("release", *benchmark, "--html", html_path)
     require(report["bindings"]["verified"], "Unverified symbol binding")
     require(not report["verification"]["clean_first"], "Fresh benchmark unnecessarily cleaned")
-    page = html.read_text(encoding="utf-8")
+    page = html_path.read_text(encoding="utf-8")
+    require(isinstance(report["processor"], str) and report["processor"] in html.unescape(page),
+            "The offline comparison must include the available processor model")
     require("Content-Security-Policy" in page and "Paired samples" in page and "<script" not in page
             and str(project) not in page and project.as_posix() not in page, "Unexpected HTML report contents")
     require(report["cases"] == 512 and [row["id"] for row in report["benchmarks"]] ==
@@ -173,8 +176,8 @@ def exercise(root: Path, args, evidence: dict) -> None:
                         for edge in body["back_edges"]):
                     timed.add(address)
         require(timed == targets, "Expected real calls to both kernels inside the timed loops")
-    duplicate = observe([*invocation, *map(str, inspect), "--html", str(html)], root, timeout=30)
-    require(duplicate.returncode == 2 and html.read_text(encoding="utf-8") == page, "Clobbered a report")
+    duplicate = observe([*invocation, *map(str, inspect), "--html", str(html_path)], root, timeout=30)
+    require(duplicate.returncode == 2 and html_path.read_text(encoding="utf-8") == page, "Clobbered a report")
     application = build / ("hotpath.exe" if os.name == "nt" else "hotpath")
     linked_app = run("application", "asm", "inspect", application, "--symbol", "checked_total", *flags, *pinned)
     require(linked_app["candidate"]["code_sha256"] == good["candidate"]["code_sha256"],
@@ -327,7 +330,8 @@ def exercise(root: Path, args, evidence: dict) -> None:
                 "A later failure must invalidate all earlier measurements for that build")
         check_selection(trials)
         rendered = (root / "sweep.html").read_text(encoding="utf-8")
-        require(all(label in rendered for label in ("Round-by-round evidence", "Trial 0 · total.cpp · release",
+        require(all(label in rendered for label in ("Round-by-round evidence", "Pooled", "Linked from",
+                                                   "Trial 0 · total.cpp · release",
                                                    "Trial 1 · group4.cpp · release", 'href="#build1"',
                                                    "failed in round 2")), "Missing comparison details")
         require(all(result["ok"] for result in (passed, group4, group8))
@@ -340,7 +344,8 @@ def exercise(root: Path, args, evidence: dict) -> None:
                     and proof["source"] == "src/total.cpp" and len(proof["object"]["sha256"]) == 64
                     and proof["link_map_sha256"] == result["verification"]["artifacts"]["link_map_sha256"]
                     and proof["definition"].endswith(("(total.cpp.o)", "(total.cpp.obj)"))
-                    and proof["member_sha256"] == proof["object"]["sha256"] and proof["member_offset"] >= 68,
+                    and Path(proof["archiver"]).is_file() and proof["member_sha256"] == proof["object"]["sha256"]
+                    and proof["member_offset"] >= 68,
                     "Missing link between the requested translation unit and the measured symbol")
         require(len(trials["tradeoffs"]) == 3 and
                 all(row["frontier"] and all(point["trial"] in (0, 1, 2) for point in row["frontier"])

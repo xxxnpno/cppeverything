@@ -75,7 +75,7 @@ auto host_environment() -> Json {
     return {{"platform", platform_description()},
             {"machine", machine_description()},
             {"logical_cpus", std::thread::hardware_concurrency()},
-            {"processor", ""},
+            {"processor", processor_description()},
             {"python", nullptr},
             {"runner", "cppe C++26"}};
 }

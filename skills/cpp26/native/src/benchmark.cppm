@@ -332,7 +332,7 @@ auto prepare(const Context& context, const fs::path& project, const Options& opt
                 {"timestamp_utc", timestamp()},
                 {"system", platform_description()},
                 {"machine", machine_description()},
-                {"processor", ""},
+                {"processor", processor_description()},
                 {"inputs", before},
                 {"cases", plan.checked},
                 {"runs", options.runs},

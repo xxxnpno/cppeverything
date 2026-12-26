@@ -1,6 +1,7 @@
 import std;
 import cppe.common;
 import cppe.lint;
+import cppe.metrics;
 import cppe.process;
 import cppe.probes;
 import cppe.verify;
@@ -86,6 +87,10 @@ auto data_tests() -> void {
     const auto [diagnostic, truncated] = cppe::diagnostics(std::string(20000, 'x'), "cause: λ\n", 100);
     require(truncated && diagnostic.find("cause: λ") != diagnostic.npos,
             "Verbose stdout preserves the stderr cause");
+    const auto processor = cppe::processor_description();
+    require(cppe::host_environment().at("processor") == Json(processor) &&
+                processor == cppe::trim(processor) && processor.find_first_of("\r\n\t") == processor.npos,
+            "Report only the optional single-line processor model");
     const Json profile{{"identity", "g++ 16.2"}, {"flags", cppe::Strings{"-O3"}}, {"artifacts", "hash"}};
     Json previous = profile;
     previous["identity"] = "g++ 16.2\r";

@@ -263,8 +263,11 @@ cppe asm inspect ../sum-lab/build/release/cppe_bench --symbol checked_total --lo
 Pass `--llvm-mca PATH` if needed. The model repeats the selected path 100
 times, treating conditional exits as untaken and the final branch as the
 loop edge. It rejects internal jumps, calls, traps, system transfers and branches
-whose prefixes would be lost during modeling.
-Check the recorded assembly input and CPU. Reciprocal throughput describes
+whose prefixes would be lost during modeling. It also rejects repeated string
+operations such as `rep movsb` because LLVM can omit their implicit repetitions.
+Check the recorded input and verify that the target CPU supports its instructions.
+`--mca-cpu` selects a scheduling model without validating ISA support.
+Reciprocal throughput describes
 the scheduling model. Real branch prediction, cache misses and elapsed time
 need measurements. Do not model a whole multi-path function as one loop.
 
