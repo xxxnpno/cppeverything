@@ -14,9 +14,13 @@ auto benchmark_files(const fs::path& build) -> Json {
     const auto binary = build / (windows() ? "cppe_bench.exe" : "cppe_bench");
     // A partial build can replace objects or an archive without relinking the
     // benchmark. Compare the last post-build log at entry, before reconfigure.
-    return {{"benchmark_sha256", file_hash(binary)},
-            {"ninja_log_sha256", file_hash(build / ".ninja_log")},
-            {"compile_commands_sha256", file_hash(build / "compile_commands.json")}};
+    Json files{{"benchmark_sha256", file_hash(binary)},
+               {"ninja_log_sha256", file_hash(build / ".ninja_log")},
+               {"compile_commands_sha256", file_hash(build / "compile_commands.json")}};
+    if (const auto map = build / "cppe-sweep.map"; fs::is_regular_file(map)) {
+        files["link_map_sha256"] = file_hash(map);
+    }
+    return files;
 }
 
 auto reusable_build(const fs::path& build, const std::string& digest, bool benchmark) -> bool {

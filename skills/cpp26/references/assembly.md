@@ -160,8 +160,14 @@ A variant replaces the whole candidate implementation unit (`src/total.cpp`
 by default) inside a fresh temporary copy. Keep the module interface and all
 required definitions. Repeat `--variant` to try more files. Use `--source`
 for another candidate implementation under `src/`. Exactly one recorded object
-must compile that file and define the full measured function name. Check
-`source_evidence` for the object hash. Commands are parsed with platform
+must compile that file and define the full measured function name. The sweep
+asks [GNU ld for a cross-reference table](https://sourceware.org/binutils/docs/ld/Options.html#index-_002d_002dcref)
+in each temporary build. It checks which file actually provided the symbol.
+For a static library it uses [GNU ar member offsets](https://sourceware.org/binutils/docs/binutils/ar-cmdline.html)
+to compare the archived bytes with the selected object. Use a regular archive
+in the trial build or a directly linked object. Thin archives, ambiguous
+members and missing map evidence block timing. Inspect `source_evidence`
+for the defining file, object hash and map hash. Commands are parsed with platform
 quoting rules. A quoted `"-O0"` can cancel optimization, and opaque compiler
 response files block timing. The sweep copies `src/`,
 `tests/`, `workload.txt`, `benchmark.cmake`, `CMakeLists.txt` and `cppe.toml`.

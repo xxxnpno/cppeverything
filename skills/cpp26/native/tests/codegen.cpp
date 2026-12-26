@@ -3,6 +3,7 @@ import cppe.common;
 import cppe.assembly;
 import cppe.mca;
 import cppe.benchmark;
+import cppe.linkage;
 import cppe.sweep;
 import cppe.html;
 
@@ -413,6 +414,31 @@ auto decisions() -> void {
     require(bench::selection(trials, 4, 3).at("status") == Json("reference-failed"), "Failed reference");
 }
 
+auto link_map() -> void {
+    constexpr std::string_view symbol = "sum(std::span<long const>)";
+    const std::string owner = "sum(std::span<long const>)  libsum.a(kernel.cpp.o)\r\n";
+    require(bench::defining_file("   sum(std::span<long const>)\n" + owner +
+                                     "                              caller.cpp.o\r\n"
+                                     "sum(std::span<long const>) [clone .cold] other.cpp.o\n",
+                                 symbol) == "libsum.a(kernel.cpp.o)",
+            "The first file defines the symbol, independent of references and clones");
+    require(bench::defining_file("sum   CMakeFiles/my target.dir/sum.cpp.obj\n", "sum") ==
+                "CMakeFiles/my target.dir/sum.cpp.obj",
+            "Spaces in a directly linked path");
+    rejects([&] { bench::defining_file(owner + owner, symbol); }, "Ambiguous map definitions");
+    rejects([&] { bench::defining_file(owner, "sum"); }, "Partial link map match");
+    const std::string list = "a.cpp.o 0x48\nmy unit.cpp.o 0x1af\r\n";
+    require(bench::member_offset(list, "my unit.cpp.o") == 0x1af, "GNU archive byte offset");
+    rejects([&] { bench::member_offset(list + list, "a.cpp.o"); }, "Duplicate archive member");
+    rejects([&] { bench::member_offset(list, "unit.cpp.o"); }, "Wrong archive member");
+    const std::string payload{"a\0\nb", 4};
+    const auto archive = "!<arch>\n" + std::string(48, ' ') + "4         `\n" + payload;
+    require(bench::member_digest(archive, 68) == cppe::sha256(payload), "Keep exact binary member bytes");
+    rejects([&] { bench::member_digest(archive, 67); }, "Impossible member offset");
+    rejects([&] { bench::member_digest(archive.substr(0, 71), 68); }, "Truncated member");
+    rejects([&] { bench::member_digest("!<thin>\n" + archive.substr(8), 68); }, "Thin archive");
+}
+
 auto selection_boundaries() -> void {
     using Batches = std::array<int, 12>;
     const auto trial = [](std::string_view code, Batches samples) {
@@ -522,6 +548,7 @@ auto main() -> int {
         tradeoffs();
         decisions();
         selection_boundaries();
+        link_map();
     } catch (const std::exception& error) {
         std::cerr << error.what() << '\n';
         return 1;

@@ -337,7 +337,10 @@ def exercise(root: Path, args, evidence: dict) -> None:
         for result in (passed, group4, group8):
             proof = result["source_evidence"]
             require(proof["symbol"] == result["assembly"]["candidate"]["symbol"]
-                    and proof["source"] == "src/total.cpp" and len(proof["object"]["sha256"]) == 64,
+                    and proof["source"] == "src/total.cpp" and len(proof["object"]["sha256"]) == 64
+                    and proof["link_map_sha256"] == result["verification"]["artifacts"]["link_map_sha256"]
+                    and proof["definition"].endswith(("(total.cpp.o)", "(total.cpp.obj)"))
+                    and proof["member_sha256"] == proof["object"]["sha256"] and proof["member_offset"] >= 68,
                     "Missing link between the requested translation unit and the measured symbol")
         require(len(trials["tradeoffs"]) == 3 and
                 all(row["frontier"] and all(point["trial"] in (0, 1, 2) for point in row["frontier"])
@@ -352,14 +355,18 @@ def exercise(root: Path, args, evidence: dict) -> None:
             unoptimized = run("quoted_O0", *benchmark, expected=2)
             require("optimization level" in unoptimized["error"] and not unoptimized["benchmarks"],
                     "Quoted -O0 earned a Release measurement")
-            cmake.write_bytes(original_cmake + b"\nadd_library(decoy OBJECT src/decoy.cpp)\n")
+            # GNU ld takes the first satisfying archive member. The replacement
+            # below defines the right symbol but its wrong answer never runs.
+            cmake.write_bytes(original_cmake + b"\ntarget_sources(hotpath_core PRIVATE src/decoy.cpp)\n")
             decoy.write_text("auto decoy() -> int { return 11; }\n", encoding="utf-8")
             unrelated = run("decoy", "asm", "sweep", project, "--cxx", args.cxx, "--objdump", args.objdump,
-                            "--source", "src/decoy.cpp", "--profile", "O2", "--profile", "O3",
+                            "--source", "src/decoy.cpp", "--variant", alternate,
                             "--runs", 3, "--warmup", 0, "--json", expected=2)
-            require(not unrelated["tradeoffs"] and all(
-                not t["result"]["benchmarks"] and "must define" in t["result"]["error"]
-                for t in unrelated["trials"]), "A compiled but unrelated source earned a speedup")
+            absent, unused = (t["result"] for t in unrelated["trials"])
+            require(not unrelated["tradeoffs"] and not absent["benchmarks"] and "must define" in absent["error"]
+                    and unused["verification"]["ok"] and not unused["benchmarks"]
+                    and "did not supply" in unused["error"] and "total.cpp." in unused["error"],
+                    "A compiled but unlinked source earned a speedup")
         finally:
             cmake.write_bytes(original_cmake)
             decoy.unlink(missing_ok=True)

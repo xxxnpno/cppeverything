@@ -27,7 +27,7 @@ auto check_build_destination(const fs::path& build, const fs::path& target) -> v
     const auto file = resolved(target);
     for (const auto name : {"verification.json", "cppe-profile.json", "capabilities.json", "ctest.xml",
                             "CMakeCache.txt", "compile_commands.json", "build.ninja", ".ninja_log",
-                            ".ninja_deps", "cppe_bench", "cppe_bench.exe"}) {
+                            ".ninja_deps", "cppe_bench", "cppe_bench.exe", "cppe-sweep.map"}) {
         const auto reserved = build / name;
         if (within_resolved(file, reserved) || within_resolved(reserved, file)) {
             throw std::invalid_argument("Choose a report filename outside the managed build reports: " +

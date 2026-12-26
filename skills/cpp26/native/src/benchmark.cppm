@@ -4,6 +4,7 @@ import cppe.common;
 import cppe.verify;
 import cppe.metrics;
 import cppe.assembly;
+import cppe.linkage;
 export import cppe.workload;
 
 export namespace cppe::bench {
@@ -271,7 +272,8 @@ auto validate_commands(const Json& commands, const Options& options, const fs::p
     return source_object;
 }
 
-auto source_evidence(const fs::path& object, const Options& options, const Json& linked) -> Json {
+auto source_evidence(const fs::path& object, const Options& options, const Json& linked,
+                     const fs::path& build, const Json& artifacts) -> Json {
     const auto name = linked.at("symbol").get<std::string>();
     const assembly::Artifact unit(object, options.objdump, options.timeout);
     const auto found = unit.list(name);
@@ -281,7 +283,11 @@ auto source_evidence(const fs::path& object, const Options& options, const Json&
     if (count != 1) {
         throw std::invalid_argument("--source must define the measured candidate: " + name);
     }
-    return {{"source", path_text(options.source)}, {"symbol", name}, {"object", found.at("artifact")}};
+    auto evidence = linked_definition(build, object, found.at("artifact"), artifacts, name, options.timeout);
+    evidence["source"] = path_text(options.source);
+    evidence["symbol"] = name;
+    evidence["object"] = found.at("artifact");
+    return evidence;
 }
 
 auto vectorizer(const fs::path& build) -> Json {
@@ -377,11 +383,12 @@ auto prepare(const Context& context, const fs::path& project, const Options& opt
             result["assembly"] = std::move(comparison);
             return result;
         }
-        if (object) {
-            result["source_evidence"] = source_evidence(*object, options, comparison.at("candidate"));
-        }
         const auto digest = comparison.at("candidate").at("artifact").at("sha256").get<std::string>();
         const auto& artifacts = result.at("verification").at("artifacts");
+        if (object) {
+            result["source_evidence"] =
+                source_evidence(*object, options, comparison.at("candidate"), build, artifacts);
+        }
         if (artifacts.at("benchmark_sha256").get<std::string>() != digest ||
             artifacts.at("compile_commands_sha256").get<std::string>() != sha256(raw)) {
             throw std::runtime_error("Benchmark or compiler commands changed after CTest");
@@ -411,8 +418,11 @@ auto check_inputs(const Json& result, const fs::path& root, const fs::path& bina
     if (file_hash(binary) != artifacts.at("benchmark_sha256").get<std::string>() ||
         file_hash(binary.parent_path() / "compile_commands.json") !=
             artifacts.at("compile_commands_sha256").get<std::string>() ||
+        (artifacts.contains("link_map_sha256") && file_hash(binary.parent_path() / "cppe-sweep.map") !=
+                                                      artifacts.at("link_map_sha256").get<std::string>()) ||
         inputs(root) != result.at("inputs")) {
-        throw std::runtime_error("Binary, compiler commands or project inputs changed since verification");
+        throw std::runtime_error(
+            "Binary, compiler commands, link map or project inputs changed since verification");
     }
 }
 

@@ -52,7 +52,7 @@ target_sources(cppe_core PUBLIC FILE_SET CXX_MODULES FILES
   src/catalog.cppm src/scaffold.cppm src/lint.cppm src/process.cppm src/probes.cppm
   src/verify.cppm src/metrics.cppm src/manifest.cppm src/port.cppm src/ledger.cppm
   src/evaluation.cppm src/disassembly.cppm src/assembly.cppm src/mca.cppm
-  src/workload.cppm src/benchmark.cppm src/selection.cppm src/sweep.cppm src/html.cppm
+  src/workload.cppm src/linkage.cppm src/benchmark.cppm src/selection.cppm src/sweep.cppm src/html.cppm
   src/arguments.cppm src/asm_cli.cppm)
 if(WIN32)
   target_sources(cppe_core PRIVATE src/boundaries/windows.cpp)
