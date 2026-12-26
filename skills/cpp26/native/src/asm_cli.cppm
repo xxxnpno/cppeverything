@@ -156,15 +156,16 @@ auto show_selection(const Json& report) -> void {
     const auto threshold =
         minimum ? "save at least " + std::to_string(minimum) + "%" : "reduce time per call";
     std::cout << "Original  " << trial_name(trials, 0) << ". A change must " << threshold
-              << " in every round and both order medians.\n";
+              << " in every round, in both order medians and across all samples.\n";
     for (const auto& row : selection.at("workloads").as_array()) {
         const auto choice = row.at("preferred_trial").get<std::size_t>();
         std::cout << row.at("id").get<std::string>() << "  "
                   << (choice ? "prefer " + trial_name(trials, choice) : "keep original") << '\n';
         for (const auto& item : row.at("comparisons").as_array()) {
             std::cout << "  " << trial_name(trials, item.at("trial").get<std::size_t>()) << "  "
-                      << item.at("reason").get<std::string>() << ", median saving "
-                      << item.at("median_gain_percent").get<double>() << "%, worst "
+                      << item.at("reason").get<std::string>() << ", pooled saving "
+                      << item.at("pooled_gain_percent").get<double>() << "%, median round "
+                      << item.at("median_gain_percent").get<double>() << "%, worst round "
                       << item.at("worst_gain_percent").get<double>() << "%\n";
         }
     }

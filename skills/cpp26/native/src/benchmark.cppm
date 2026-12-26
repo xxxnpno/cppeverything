@@ -47,6 +47,9 @@ auto diagnostic(const Json& stage) -> std::string {
     if (details.contains("error")) {
         return details.at("error").get<std::string>();
     }
+    if (details.value("launch_error", false)) {
+        return details.at("output").get<std::string>();
+    }
     if (const auto findings = details.find("findings"); findings && !findings->empty()) {
         const auto& item = (*findings)[std::size_t{}];
         return item.at("path").get<std::string>() + ":" + item.at("line").dump() + " " +
@@ -348,7 +351,8 @@ auto prepare(const Context& context, const fs::path& project, const Options& opt
             }
             const auto name = stage.at("name").get<std::string>();
             const auto detail = diagnostic(stage);
-            if (name == "test" || name == "source-policy" || name == "build") {
+            if (proof.at("exit_code").get<int>() != 2 &&
+                (name == "test" || name == "source-policy" || name == "build")) {
                 failed();
             }
             result["error"] =

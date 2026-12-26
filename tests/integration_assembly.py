@@ -9,6 +9,7 @@ from statistics import median
 import subprocess
 import sys
 import tempfile
+from fractions import Fraction
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tests/oracle"))
@@ -60,22 +61,24 @@ def check_selection(report):
 
         def clock(trial, turn, order):
             return median(p["candidate_ns"] for p in readings[trial]["samples"]
-                          if p["round"] == turn and (not order or p["order"] == order))
+                          if (not turn or p["round"] == turn) and (not order or p["order"] == order))
 
         eligible = []
         for comparison in decision["comparisons"]:
             index = comparison["trial"]
 
-            def reductions(order=None):
-                return [100 * (1 - clock(index, r, order) / clock(0, r, order)) for r in range(1, 5)]
+            def reduction(turn, order=None):
+                original = clock(0, turn, order)
+                return 100 * Fraction(original - clock(index, turn, order)) / Fraction(original)
 
-            gains = reductions()
-            ab, ba = median(reductions("AB")), median(reductions("BA"))
+            pooled = reduction(None)
+            gains = [reduction(r) for r in range(1, 5)]
+            ab, ba = (median(reduction(r, order) for r in range(1, 5)) for order in ("AB", "BA"))
             assert all(math.isclose(x, y, abs_tol=1e-10)
                        for x, y in zip(gains, comparison["round_gain_percent"], strict=True))
-            for key, value in (("worst", min(gains)), ("median", median(gains)), ("ab", ab), ("ba", ba)):
+            for key, value in (("pooled", pooled), ("worst", min(gains)), ("median", median(gains)), ("ab", ab), ("ba", ba)):
                 assert math.isclose(value, comparison[f"{key}_gain_percent"], abs_tol=1e-10)
-            qualifies = min(*gains, ab, ba) >= 3 and code[index]["code_sha256"] != code[0]["code_sha256"]
+            qualifies = min(*gains, ab, ba, pooled) >= 3 and code[index]["code_sha256"] != code[0]["code_sha256"]
             assert qualifies == comparison["qualified"]
             if qualifies:
                 eligible.append((-min(gains), code[index]["metrics"]["bytes"], index))
@@ -308,11 +311,17 @@ def exercise(root: Path, args, evidence: dict) -> None:
         for width, path in zip((4, 8), variants, strict=True):
             require(f"values.first<{width}>()" in path.read_text(encoding="utf-8"),
                     "Missing grouped implementation in the generated project")
+        duplicate = root / "copy.cpp"
+        duplicate.write_bytes(variants[0].read_bytes())
         trials = run("sweep", "asm", "sweep", project, "--cxx", args.cxx, "--objdump", args.objdump,
                      "--variant", variants[0], "--variant", variants[1],
+                     "--variant", duplicate,
                      "--variant", alternate, "--variant", changed, "--runs", 3, "--warmup", 0,
                      "--rounds", 4, "--min-gain", 3, "--json",
                      "--html", root / "sweep.html", expected=1)
+        require(len(trials["trials"]) == 5 and not any(
+            Path(trial["implementation"]).name == duplicate.name for trial in trials["trials"]),
+            "Identical source copies must share a trial")
         passed, group4, group8, failed, later = (trial["result"] for trial in trials["trials"])
         require(later.get("failed_round") == 2 and not later["benchmarks"] and not later["ok"],
                 "A later failure must invalidate all earlier measurements for that build")

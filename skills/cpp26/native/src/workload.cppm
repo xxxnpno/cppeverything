@@ -172,7 +172,8 @@ auto timing_stats(const Samples& times, std::uint64_t calls) -> Json {
         deviations.push_back(std::abs(time - center));
     }
     const auto [low, high] = std::ranges::minmax(times);
-    return {{"median_ns_per_call", center / static_cast<double>(calls)},
+    return {{"median_batch_ns", center},
+            {"median_ns_per_call", center / static_cast<double>(calls)},
             {"mad_ns_per_call", median(deviations) / static_cast<double>(calls)},
             {"min_sample_ns", low},
             {"max_sample_ns", high}};
@@ -254,10 +255,12 @@ export auto pool_rounds(std::vector<Json> rounds) -> Json {
             {"round_medians", Json::array()}, {"warmup", Json::array()}, {"samples", Json::array()}};
         Samples before, after;
         for (std::size_t i{}; i < rounds.size(); ++i) {
+            if (rounds[i].size() != rounds.front().size()) {
+                throw std::invalid_argument("Incomplete workloads between benchmark rounds");
+            }
             auto& current = rounds[i][test];
-            if (rounds[i].size() != rounds.front().size() || current.at("id") != row.at("id") ||
-                current.at("calls") != row.at("calls") || current.at("elements") != row.at("elements") ||
-                current.at("samples").size() != count) {
+            if (current.at("id") != row.at("id") || current.at("calls") != row.at("calls") ||
+                current.at("elements") != row.at("elements") || current.at("samples").size() != count) {
                 throw std::invalid_argument("Inconsistent workloads between benchmark rounds");
             }
             Samples ab, ba;
@@ -266,12 +269,16 @@ export auto pool_rounds(std::vector<Json> rounds) -> Json {
                 after.push_back(pair.at("candidate_ns").get<double>());
                 (pair.at("order").get<std::string>() == "AB" ? ab : ba).push_back(after.back());
             }
+            const auto first = median(std::move(ab)), second = median(std::move(ba));
             row["round_medians"].push_back(
                 Json{{"round", i + 1},
+                     {"candidate_batch_ns", current.at("candidate").at("median_batch_ns")},
+                     {"candidate_ab_batch_ns", first},
+                     {"candidate_ba_batch_ns", second},
                      {"baseline_ns_per_call", current.at("baseline").at("median_ns_per_call")},
                      {"candidate_ns_per_call", current.at("candidate").at("median_ns_per_call")},
-                     {"candidate_ab_ns_per_call", median(std::move(ab)) / static_cast<double>(calls)},
-                     {"candidate_ba_ns_per_call", median(std::move(ba)) / static_cast<double>(calls)}});
+                     {"candidate_ab_ns_per_call", first / static_cast<double>(calls)},
+                     {"candidate_ba_ns_per_call", second / static_cast<double>(calls)}});
             for (const auto key : {"warmup", "samples"}) {
                 for (auto& pair : current[key].as_array()) {
                     pair["round"] = i + 1;

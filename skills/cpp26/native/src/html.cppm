@@ -361,10 +361,11 @@ auto selection_summary(const Json& report) -> std::string {
         minimum ? "save at least " + std::to_string(minimum) + "%" : "reduce time per call";
     html += "<p class=note>Reference build · " + build_link(trials, 0) +
             ". Compare candidate time per call across builds. A change must " + threshold +
-            " in every round and in both order medians. "
+            " in every round, in both order medians and across all samples. "
             "Identical function bytes never qualify.</p><div class=grid>";
-    std::string table = "<div class=scroll tabindex=0><table><thead><tr><th>Workload</th><th>Build</th>"
-                        "<th>Verdict</th><th>Median</th><th>Worst</th><th>AB</th><th>BA</th>";
+    std::string table =
+        "<div class=scroll tabindex=0><table><thead><tr><th>Workload</th><th>Build</th>"
+        "<th>Verdict</th><th>Pooled</th><th>Median round</th><th>Worst</th><th>AB</th><th>BA</th>";
     for (int i = 1; i <= report.at("rounds").get<int>(); ++i) {
         table += "<th>R" + std::to_string(i) + "</th>";
     }
@@ -380,13 +381,13 @@ auto selection_summary(const Json& report) -> std::string {
             const auto link = build_link(trials, index);
             const auto gain = [&](std::string_view key) { return number(item.at(key).get<double>()) + "%"; };
             if (index == choice) {
-                html += "<h3>" + link + "</h3><p><strong>" + gain("median_gain_percent") +
+                html += "<h3>" + link + "</h3><p><strong>" + gain("pooled_gain_percent") +
                         " less time</strong> · " + gain("worst_gain_percent") + " in the worst round</p>";
             }
             const auto reason = replace_all(field(item, "reason"), "-", " ");
             table += "<tr><td>" + field(row, "id") + "</td><td>" + link + "</td><td>" + reason + "</td>";
-            for (const auto key :
-                 {"median_gain_percent", "worst_gain_percent", "ab_gain_percent", "ba_gain_percent"}) {
+            for (const auto key : {"pooled_gain_percent", "median_gain_percent", "worst_gain_percent",
+                                   "ab_gain_percent", "ba_gain_percent"}) {
                 table += "<td>" + gain(key) + "</td>";
             }
             for (const auto& value : item.at("round_gain_percent").as_array()) {
@@ -406,7 +407,8 @@ auto selection_summary(const Json& report) -> std::string {
         }
     }
     html += "</p><details class=panel><summary>Round-by-round evidence</summary>"
-            "<p class=note>Positive percentages mean less time than trial 0. AB and BA compare the "
+            "<p class=note>Positive percentages mean less time than trial 0. Pooled compares the medians "
+            "of all measured samples. Median round summarizes the round savings. AB and BA compare the "
             "candidate when it runs second and first inside each process. Choices favor the largest "
             "worst-round saving, then the smaller function.</p>" +
             table +

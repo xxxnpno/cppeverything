@@ -406,9 +406,12 @@ export auto decode(std::string_view text, const Symbol& symbol, std::string* con
             if (!symbol.size && ends_in_transfer()) {
                 const auto next = kept < instructions.size() ? *base + instructions[kept].offset : address;
                 if (furthest_branch < next) {
-                    const auto& last = instructions[kept - 1];
-                    if (last.kind == "jump" && !last.target) {
-                        // An indirect jump may select a block after this label.
+                    // A return on one path does not resolve an earlier indirect
+                    // jump on another. Check the entire range before stopping.
+                    const auto unresolved = [](const Instruction& item) {
+                        return item.kind == "jump" && !item.target;
+                    };
+                    if (std::ranges::any_of(instructions, unresolved)) {
                         throw std::invalid_argument("Ambiguous label after indirect jump in " + symbol.name);
                     }
                     break;

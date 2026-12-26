@@ -168,6 +168,23 @@ auto local_labels() -> void {
             "An indirect jump cannot prove an unsized function ends before the next untyped label");
     require(assembly::decode(indirect, {"routine", 15}).at("metrics").at("calls") == Json(1),
             "Preserve the complete sized function after an indirect jump");
+    constexpr std::string_view dispatch = R"(0 <routine>:
+ 0: 85 ff                test edi,edi
+ 2: 74 09                je d <routine+0xd>
+ 4: 48 8d 05 03 00 00 00 lea rax,[rip+0x3] # e <named_label>
+ b: ff e0                jmp rax
+ d: c3                   ret
+e <named_label>:
+ e: ff d1                call rcx
+10: c3                   ret
+)";
+    rejects([&] { assembly::decode(dispatch, routine, nullptr, table.symbols); },
+            "A later return cannot rule out an earlier indirect jump to a local block");
+    const auto complete = assembly::decode(dispatch, {"routine", 17}, nullptr, table.symbols);
+    require(complete.at("metrics").at("bytes") == Json(17) &&
+                complete.at("metrics").at("instructions") == Json(7) &&
+                !assembly::check_code(complete, {{}, {"call"}, {}, {}})[0].at("ok").get<bool>(),
+            "A known extent retains the indirectly reached call past a return");
     const auto typed = assembly::decode("0 <routine>:\n 0: ff e0 jmp rax\n 2: 90 nop\n3 <following>:\n"
                                         " 3: c3 ret\n",
                                         routine, nullptr, table.symbols);
@@ -354,15 +371,18 @@ auto decisions() -> void {
         Json medians = Json::array();
         for (int i = 1; i <= 4; ++i) {
             medians.push_back(Json{{"round", i},
-                                   {"candidate_ns_per_call", i == 4 ? last : time},
-                                   {"candidate_ab_ns_per_call", time},
-                                   {"candidate_ba_ns_per_call", ba}});
+                                   {"candidate_batch_ns", i == 4 ? last : time},
+                                   {"candidate_ab_batch_ns", time},
+                                   {"candidate_ba_batch_ns", ba}});
         }
         Json result{{"ok", true}, {"benchmarks", Json::array()}};
         result["assembly"]["candidate"]["code_sha256"] = code;
         result["assembly"]["candidate"]["metrics"]["bytes"] = bytes;
-        result["benchmarks"].push_back(
-            Json{{"id", "long"}, {"elements", 32}, {"calls", 2}, {"round_medians", std::move(medians)}});
+        result["benchmarks"].push_back(Json{{"id", "long"},
+                                            {"elements", 32},
+                                            {"calls", 2},
+                                            {"candidate", Json{{"median_batch_ns", time}}},
+                                            {"round_medians", std::move(medians)}});
         trials.push_back(Json{{"result", std::move(result)}});
     };
     add("original", 64, 100, 100, 100);
@@ -393,6 +413,50 @@ auto decisions() -> void {
     require(bench::selection(trials, 4, 3).at("status") == Json("reference-failed"), "Failed reference");
 }
 
+auto selection_boundaries() -> void {
+    using Batches = std::array<int, 12>;
+    const auto trial = [](std::string_view code, Batches samples) {
+        std::vector<Json> rounds;
+        const bench::Plan plan{1, {{"case", 90, 1}}};
+        for (auto batch : samples | std::views::chunk(3)) {
+            std::string text = "binding 99 100\nchecked 1\n";
+            for (const auto [i, elapsed] : batch | std::views::enumerate) {
+                text += std::format("case sample {} {} 100000 {}\n", i, i == 1 ? "BA" : "AB", elapsed);
+            }
+            rounds.push_back(bench::measurements(text, plan, 3, 0, "binding 99 100"));
+        }
+        Json result{{"ok", true}, {"benchmarks", bench::pool_rounds(std::move(rounds))}};
+        result["assembly"]["candidate"]["code_sha256"] = code;
+        result["assembly"]["candidate"]["metrics"]["bytes"] = 64;
+        return Json{{"result", std::move(result)}};
+    };
+    const auto decide = [&](Batches original, Batches alternative) {
+        Json trials = Json::array();
+        trials.push_back(trial("a", original));
+        trials.push_back(trial("b", alternative));
+        const auto report = bench::selection(trials, 4, 3);
+        return report.at("workloads").as_array().front().at("comparisons").as_array().front();
+    };
+    Batches before{}, after{};
+    before.fill(100000);
+    after.fill(97000);
+    require(decide(before, after).at("qualified").get<bool>(), "Exact 3% gain on batches of 90 calls");
+    after.fill(97001);
+    require(!decide(before, after).at("qualified").get<bool>(), "One nanosecond below threshold");
+    before.fill(10000);
+    const auto exact =
+        decide(before, {9500, 10204, 9500, 9500, 10204, 9500, 9500, 9196, 9500, 9500, 9196, 9500});
+    require(exact.at("qualified").get<bool>() && exact.at("ba_gain_percent").get<double>() == 3,
+            "The midpoint of -2.04 and 8.04 percent qualifies at exactly 3 percent");
+    // Each individual round passes. Pooled medians reverse from 97 to 102 ns.
+    const auto crossed = decide({114, 113, 98, 96, 85, 93, 95, 94, 103, 96, 117, 118},
+                                {114, 108, 109, 88, 112, 84, 88, 90, 84, 96, 114, 113});
+    require(crossed.at("worst_gain_percent").get<double>() > 3 &&
+                crossed.at("pooled_gain_percent").get<double>() < 0 &&
+                crossed.at("reason") == Json("no-pooled-gain") && !crossed.at("qualified").get<bool>(),
+            "Never recommend a build that regresses on the pooled measurements");
+}
+
 auto timings() -> void {
     const bench::Plan plan{5, {{"small", 2, 4}}};
     const std::string text = "binding 99 100\nchecked 5\nsmall warmup 0 AB 10000 50000\n"
@@ -400,6 +464,7 @@ auto timings() -> void {
     const auto data = bench::measurements(text, plan, 3, 1, "binding 99 100");
     const auto& row = data[std::size_t{}];
     const auto pooled = bench::pool_rounds({data, data, data, data});
+    rejects([&] { bench::pool_rounds({data, Json::array()}); }, "Missing workload in later round");
     const auto& combined = pooled.as_array().front();
     require(combined.at("median_ratio_by_order") == row.at("median_ratio_by_order") &&
                 combined.at("round_medians").size() == 4 && combined.at("samples").size() == 12 &&
@@ -440,6 +505,8 @@ auto timings() -> void {
     Json stage{{"name", "test"}, {"details", Json{{"output", "Failed 4\nCandidate mismatch on tail-33\n"}}}};
     require(bench::diagnostic(stage) == "Candidate mismatch on tail-33",
             "Keep useful diagnostics from failed trials");
+    stage["details"] = Json{{"launch_error", true}, {"output", "Executable not found: ctest"}};
+    require(bench::diagnostic(stage) == "Executable not found: ctest", "Preserve setup failures");
 }
 }
 
@@ -454,6 +521,7 @@ auto main() -> int {
         flags();
         tradeoffs();
         decisions();
+        selection_boundaries();
     } catch (const std::exception& error) {
         std::cerr << error.what() << '\n';
         return 1;

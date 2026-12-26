@@ -114,13 +114,15 @@ export auto sweep(const Context& context, const fs::path& project, Options optio
         if (!fs::is_regular_file(file) || file.extension() != ".cpp") {
             throw std::invalid_argument("Expected a candidate .cpp file: " + path);
         }
-        if (std::ranges::none_of(sources,
-                                 [&](const Variant& item) { return fs::equivalent(item.file, file); })) {
-            sources.push_back({file, file_hash(file)});
+        // All variants are compiled at the same relative source path. Repeating
+        // the same input under another filename must not buy another trial.
+        const auto digest = file_hash(file);
+        if (!std::ranges::contains(sources, digest, &Variant::digest)) {
+            sources.push_back({file, digest});
         }
     }
     if (sources.size() == 1 && profiles.size() == 1) {
-        throw std::invalid_argument("A sweep needs two profiles or implementations");
+        throw std::invalid_argument("A sweep needs two distinct profiles or different implementation bytes");
     }
     const auto started = timestamp();
     const TemporaryDirectory workspace("cppe-sweep-");

@@ -39,6 +39,16 @@ auto reduction(const Json& reference, const Json& alternative, std::string_view 
     return 100 * (current - proposed) / current;
 }
 
+auto order_gain(Samples gains) -> double {
+    const auto value = median(std::move(gains));
+    // The midpoint of two rounded percentages can fall a few ulps below
+    // an exact integer boundary, especially if their signs differ. Each
+    // term of a nonnegative midpoint is bounded in magnitude by 100.
+    constexpr double roundoff = 4 * 100 * std::numeric_limits<double>::epsilon();
+    const auto nearest = std::round(value);
+    return std::abs(value - nearest) <= roundoff ? nearest : value;
+}
+
 auto compare_rounds(const Json& reference, const Json& alternative, bool identical, int minimum_gain)
     -> Json {
     const auto& original = reference.at("round_medians");
@@ -54,14 +64,17 @@ auto compare_rounds(const Json& reference, const Json& alternative, bool identic
         if (original[i].at("round") != Json(i + 1) || other[i].at("round") != Json(i + 1)) {
             throw std::invalid_argument("Missing or repeated round in trial comparison");
         }
-        gains.push_back(reduction(original[i], other[i], "candidate_ns_per_call"));
-        ab.push_back(reduction(original[i], other[i], "candidate_ab_ns_per_call"));
-        ba.push_back(reduction(original[i], other[i], "candidate_ba_ns_per_call"));
+        // The call counts are equal. Keep the integer or half-integer batch
+        // medians to avoid rounding an exact threshold down during division.
+        gains.push_back(reduction(original[i], other[i], "candidate_batch_ns"));
+        ab.push_back(reduction(original[i], other[i], "candidate_ab_batch_ns"));
+        ba.push_back(reduction(original[i], other[i], "candidate_ba_batch_ns"));
         raw.push_back(gains.back());
     }
     const auto worst = std::ranges::min(gains);
-    const auto first = median(std::move(ab)), second = median(std::move(ba));
+    const auto first = order_gain(std::move(ab)), second = order_gain(std::move(ba));
     const auto weaker = std::min(first, second);
+    const auto pooled = reduction(reference.at("candidate"), alternative.at("candidate"), "median_batch_ns");
     std::string reason = "qualified";
     if (identical) {
         reason = "identical-code";
@@ -69,12 +82,15 @@ auto compare_rounds(const Json& reference, const Json& alternative, bool identic
         reason = std::ranges::max(gains) > 0 ? "inconsistent" : "no-gain";
     } else if (weaker <= 0) {
         reason = "order-sensitive";
-    } else if (std::min(worst, weaker) < minimum_gain) {
+    } else if (pooled <= 0) {
+        reason = "no-pooled-gain";
+    } else if (std::min({worst, weaker, pooled}) < minimum_gain) {
         reason = "below-threshold";
     }
     return {{"reason", reason},
             {"qualified", reason == "qualified"},
             {"round_gain_percent", std::move(raw)},
+            {"pooled_gain_percent", pooled},
             {"median_gain_percent", median(std::move(gains))},
             {"worst_gain_percent", worst},
             {"ab_gain_percent", first},

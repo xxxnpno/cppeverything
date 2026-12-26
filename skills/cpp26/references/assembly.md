@@ -198,7 +198,11 @@ builds. For each workload and round, compute the time saved as
 Positive values favor the alternative. The rule requires a strict improvement
 of at least `--min-gain` percent (integer 0–99, default 3) in every round.
 It checks the same threshold against the median savings for AB and BA
-separately. Identical instruction bytes never qualify. This conservative
+separately, and against the saving between the two medians pooled over all
+measured samples. The calculations use batch medians before dividing by the
+common call count so an exact 3% saving remains eligible. Byte-for-byte
+copies of the same source share one trial per profile under the first path.
+Code with the same instruction bytes as trial zero never qualifies. This
 rule is a screening heuristic. It provides no statistical confidence bound.
 
 Among qualifying changes, `preferred_trial` favors the largest worst-round
