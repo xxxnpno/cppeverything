@@ -85,8 +85,9 @@ auto stage_trial(const fs::path& trial, const fs::path& root, const Json& snapsh
     // Collect the defining object for each linked kernel in the isolated
     // build. Leave the user's CMake files and existing build tree alone.
     const auto cmake = trial / "CMakeLists.txt";
-    auto text = read_bytes(cmake) +
-                "\ntarget_link_options(cppe_bench PRIVATE \"LINKER:-Map=cppe-sweep.map,--cref,--demangle\")\n";
+    auto text =
+        read_bytes(cmake) +
+        "\ntarget_link_options(cppe_bench PRIVATE \"LINKER:-Map=cppe-sweep.map,--cref,--demangle\")\n";
     if (!flags.empty()) {
         // Keep a single flag profile for the whole module graph, including import std.
         text += "string(APPEND CMAKE_CXX_FLAGS_RELEASE \" " + join(flags, " ") + "\")\n";

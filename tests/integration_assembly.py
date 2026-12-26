@@ -118,7 +118,12 @@ def exercise(root: Path, args, evidence: dict) -> None:
             raise RuntimeError(f"{name}: {result.failure or result.returncode} "
                                f"{result.stderr.decode(errors='replace')[:1000]} "
                                f"{result.stdout.decode(errors='replace')[-1000:]}")
-        evidence[name] = json.loads(result.stdout)
+        try:
+            evidence[name] = json.loads(result.stdout)
+        except (json.JSONDecodeError, UnicodeDecodeError) as error:
+            raise RuntimeError(f"{name} returned exit {result.returncode} without a valid JSON report. "
+                               f"{result.stderr.decode(errors='replace')[:1000]} "
+                               f"{result.stdout.decode(errors='replace')[-1000:]}") from error
         print(f"{name} returned {expected}", flush=True)
         return evidence[name]
 

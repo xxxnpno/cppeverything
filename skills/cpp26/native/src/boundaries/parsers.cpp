@@ -97,20 +97,10 @@ extern "C" auto cppe_junit_summary(const char* text, std::size_t length, std::ui
             throw std::invalid_argument(std::string("Invalid JUnit XML: ") + result.description());
         }
         const auto root = document.document_element();
-        if (!root) {
-            throw std::invalid_argument("JUnit XML has no document element");
+        if (std::string_view(root.name()) != "testsuite" || !root.attribute("tests") || root.next_sibling()) {
+            throw std::invalid_argument("Expected a single CTest JUnit suite with a test count");
         }
         constexpr std::array names{"tests", "failures", "errors", "skipped", "disabled"};
-        counts[names.size()] = 0;
-        if (required) {
-            for (const auto test : root.children("testcase")) {
-                if (std::string_view(test.attribute("name").value()) == required &&
-                    std::string_view(test.attribute("status").value()) == "run" &&
-                    !test.child("skipped") && !test.child("failure") && !test.child("error")) {
-                    ++counts[names.size()];
-                }
-            }
-        }
         for (std::size_t index{}; index < names.size(); ++index) {
             counts[index] = 0;
             if (const auto attribute = root.attribute(names[index])) {
@@ -120,6 +110,28 @@ extern "C" auto cppe_junit_summary(const char* text, std::size_t length, std::ui
                     throw std::invalid_argument("Invalid JUnit count attribute");
                 }
             }
+        }
+        // A complete XML document can still omit test cases or report a
+        // successful summary over failures. Check each executed test as well.
+        counts[names.size()] = 0;
+        std::uint64_t cases{}, passes{};
+        for (const auto test : root.children("testcase")) {
+            ++cases;
+            const std::string_view name = test.attribute("name").value();
+            if (!name.empty() && std::string_view(test.attribute("status").value()) == "run" &&
+                !test.child("skipped") && !test.child("failure") && !test.child("error")) {
+                ++passes;
+                if (required && name == required) {
+                    ++counts[names.size()];
+                }
+            }
+        }
+        if (cases != counts[0]) {
+            throw std::invalid_argument("JUnit test count does not match the recorded cases");
+        }
+        if (counts[1] == 0 && counts[2] == 0 &&
+            (counts[3] > cases || counts[4] > cases - counts[3] || passes != cases - counts[3] - counts[4])) {
+            throw std::invalid_argument("JUnit summary does not match the passing CTest cases");
         }
         return true;
     } catch (const std::exception& failure) {

@@ -453,8 +453,11 @@ auto junit_summary(std::string_view text, const char* required = nullptr) -> Jso
     if (!cppe_junit_summary(text.data(), text.size(), counts.data(), required, error.data(), error.size())) {
         throw std::invalid_argument(error.data());
     }
-    Json result{{"tests", counts[0]}, {"failures", counts[1]}, {"errors", counts[2]},
-                {"skipped", counts[3]}, {"disabled", counts[4]}};
+    Json result{{"tests", counts[0]},
+                {"failures", counts[1]},
+                {"errors", counts[2]},
+                {"skipped", counts[3]},
+                {"disabled", counts[4]}};
     if (required) {
         result["required_test"] = required;
         result["required_passes"] = counts[5];

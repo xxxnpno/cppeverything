@@ -50,21 +50,31 @@ auto data_tests() -> void {
     require(toml.at("toolchain").at("required_features").size() == 2, "Full TOML array grammar");
     require(toml.at("toolchain").at("name").get<std::string>() == "two\nlines", "TOML multiline literal");
     rejects([]() -> void { static_cast<void>(cppe::parse_toml("a=1\na=2\n")); }, "Duplicate TOML key");
-    const auto junit = cppe::junit_summary("<?xml version='1.0'?><testsuite tests='7' failures='2' "
-                                           "disabled='1'><testcase><system-out><![CDATA[a < "
-                                           "b]]></system-out></testcase></testsuite>");
-    require(junit.at("tests").get<int>() == 7 && junit.at("failures").get<int>() == 2 &&
+    const auto junit =
+        cppe::junit_summary("<?xml version='1.0'?><testsuite tests='2' failures='1' "
+                            "disabled='1'><testcase name='disabled' status='disabled'/>"
+                            "<testcase name='broken' status='run'><failure/>"
+                            "<system-out><![CDATA[a < b]]></system-out></testcase></testsuite>");
+    require(junit.at("tests").get<int>() == 2 && junit.at("failures").get<int>() == 1 &&
                 junit.at("errors").get<int>() == 0 && junit.at("disabled").get<int>() == 1,
             "JUnit XML counts and absent attributes");
-    const auto runs = cppe::junit_summary(
-        "<testsuite tests='3'><testcase name='gate' status='run'/><testcase name='other' status='run'/>"
-        "<testcase name='gate' status='disabled'/></testsuite>",
-        "gate");
+    const auto runs = cppe::junit_summary("<testsuite tests='3' disabled='1'><testcase name='gate' "
+                                          "status='run'/><testcase name='other' status='run'/>"
+                                          "<testcase name='gate' status='disabled'/></testsuite>",
+                                          "gate");
     require(runs.at("required_passes").get<int>() == 1, "Only executed contract tests count");
     rejects([]() -> void { static_cast<void>(cppe::junit_summary("<testsuite><testcase></testsuite>")); },
             "Malformed JUnit XML");
     rejects([]() -> void { static_cast<void>(cppe::junit_summary("<testsuite tests='7oops'/>")); },
             "Malformed JUnit count");
+    for (const auto invalid :
+         {"<suite tests='0'/>", "<testsuite/>", "<testsuite tests='0'/><testsuite tests='0'/>",
+          "<testsuite tests='4'><testcase name='gate' status='run'/></testsuite>",
+          "<testsuite tests='1'><testcase name='gate' status='run'><failure/></testcase></testsuite>",
+          "<testsuite tests='1'><testcase name='gate' status='disabled'/></testsuite>",
+          "<testsuite tests='1' skipped='2'><testcase name='gate' status='run'/></testsuite>"}) {
+        rejects([&] { static_cast<void>(cppe::junit_summary(invalid, "gate")); }, "Contradictory CTest XML");
+    }
     require(cppe::utf8_encode(cppe::utf8_decode("λ🦀")) == "λ🦀", "Unicode scalar codec round trip");
     rejects([]() -> void { static_cast<void>(cppe::utf8_decode(std::string("\xc0\x80", 2))); },
             "Overlong UTF-8");
