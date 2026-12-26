@@ -253,7 +253,7 @@ export auto pool_rounds(std::vector<Json> rounds) -> Json {
         Json row{
             {"id", first.at("id")},           {"calls", calls},          {"elements", first.at("elements")},
             {"round_medians", Json::array()}, {"warmup", Json::array()}, {"samples", Json::array()}};
-        Samples before, after;
+        Samples before, after, pooled_ab, pooled_ba;
         for (std::size_t i{}; i < rounds.size(); ++i) {
             if (rounds[i].size() != rounds.front().size()) {
                 throw std::invalid_argument("Incomplete workloads between benchmark rounds");
@@ -269,6 +269,8 @@ export auto pool_rounds(std::vector<Json> rounds) -> Json {
                 after.push_back(pair.at("candidate_ns").get<double>());
                 (pair.at("order").get<std::string>() == "AB" ? ab : ba).push_back(after.back());
             }
+            pooled_ab.append_range(ab);
+            pooled_ba.append_range(ba);
             const auto first = median(std::move(ab)), second = median(std::move(ba));
             row["round_medians"].push_back(
                 Json{{"round", i + 1},
@@ -288,6 +290,8 @@ export auto pool_rounds(std::vector<Json> rounds) -> Json {
         }
         row["baseline"] = timing_stats(before, calls);
         row["candidate"] = timing_stats(after, calls);
+        row["candidate"]["median_ab_batch_ns"] = median(std::move(pooled_ab));
+        row["candidate"]["median_ba_batch_ns"] = median(std::move(pooled_ba));
         paired_summary(row, before, after, count);
         totals.push_back(std::move(row));
     }

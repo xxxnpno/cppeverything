@@ -38,7 +38,9 @@ Assembly and performance
       [--source src/total.cpp] [--runs N] [--warmup N] [--cxx EXE]
       [--rounds N] [--min-gain PERCENT]
   Sweep defaults to 4 rounds and a 3% minimum time saving over trial zero.
+  Supply at least two distinct source/profile combinations for a sweep.
   Use an even 4..20 rounds, or 1 for a quick run without a recommendation.
+  Omit --min-gain with --rounds 1.
   Use GNU objdump on x86-64 ELF or PE/COFF. Select it with --objdump EXE.
   Instruction checks also apply before timing in bench and sweep. Repeat checks,
   profiles and variants as needed. Back edges are numbered from 1.

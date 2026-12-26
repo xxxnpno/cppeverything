@@ -29,9 +29,10 @@ first to compare against your Release settings. Match each numbered build
 in the terminal and HTML report to the same zero-based entry in the JSON
 `trials` array. Use the trial number to distinguish files with the same name.
 The default comparison uses four rounds and a 3% minimum time saving across
-all samples, in every round and in both order medians. A sweep requires GNU
+all samples and in every round. Within each call order, both the pooled
+saving and the median round saving must meet the threshold. A sweep requires GNU
 ld and, for static libraries, GNU ar. Use `--rounds 1` for exploration without
-a recommendation.
+a recommendation. Omit `--min-gain` in that mode.
 
 Use `--html NEW_FILE` on `asm inspect`, `asm bench`, `asm sweep`,
 `port check` or `port bench` to create a self-contained offline report.

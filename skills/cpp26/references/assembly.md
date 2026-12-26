@@ -119,8 +119,8 @@ the earlier manual bounds checks. A separate native generator uses unsigned
 arithmetic and sign bits to build 512 expectations covering sign changes,
 cancellation and tails. The integration suite recomputes every expected
 prefix using arbitrary-precision Python integers. Three cases are timed. The candidate must preserve the first failing prefix.
-The output includes per-source GCC vectorizer remarks and the actual compile
-commands. The scalar dependency here is meaningful. A fast reordered sum
+The report includes the actual compile commands and a preview of the GCC
+vectorizer remarks for each source (up to 32 KiB and 100 lines). The scalar dependency here is meaningful. A fast reordered sum
 with different overflow semantics fails the task.
 
 `asm bench` runs Release verification and inspects both functions in the
@@ -165,8 +165,10 @@ above includes the original implementation as trial zero.
 
 A variant replaces the whole candidate implementation unit (`src/total.cpp`
 by default) inside a fresh temporary copy. Keep the module interface and all
-required definitions. Repeat `--variant` to try more files. Use `--source`
-for another candidate implementation under `src/`. Exactly one recorded object
+required definitions. Repeat `--variant` to try more files. Relative variant
+paths start at the calling directory. To change the destination, set `--source`
+to the project-relative `src/name.cpp` path, using forward slashes even on
+Windows. Exactly one recorded object
 must compile that file and define the full measured function name. The sweep
 asks [GNU ld for a cross-reference table](https://sourceware.org/binutils/docs/ld/Options.html#index-_002d_002dcref)
 in each temporary build. It checks which file actually provided the symbol.
@@ -180,7 +182,8 @@ response files block timing. The sweep copies `src/`,
 `tests/`, `workload.txt`, `benchmark.cmake`, `CMakeLists.txt` and `cppe.toml`.
 Use this self-contained harness or adapt external dependencies first.
 
-With variants, the default is the project's Release profile. Otherwise the
+A sweep needs at least two distinct source/profile combinations. With
+variants, the default is the project's Release profile. Otherwise the
 sweep tries `-O2`, `-O3`, `-Os` and `-O3 -funroll-loops`. Explicit profiles
 apply to the whole C++ build, including the baseline, harness and module
 producers. Use `--profile native` only for a host-specific experiment. It
@@ -198,8 +201,9 @@ in separate processes. The second round reverses the order of the first.
 Every new pair rotates the starting position. A failure at any point discards
 all timing from that build. The JSON records `round_order` using trial indices.
 
-Use `--rounds 1` to explore without a recommendation. The default is four
-rounds. For repeated comparisons choose an even number from 4 to 20.
+Use `--rounds 1` without `--min-gain` to explore without a recommendation.
+The default is four rounds. For repeated comparisons choose an even number
+from 4 to 20.
 `--runs` and `--warmup` apply to **each** round. Each workload keeps the raw
 samples, process medians and pooled statistics. Inside a process, A and B
 remain the independent baseline and the candidate. Their ratio answers a
@@ -210,9 +214,13 @@ builds. For each workload and round, compute the time saved as
 `100 × (original − alternative) / original` using median nanoseconds per call.
 Positive values favor the alternative. The rule requires a strict improvement
 of at least `--min-gain` percent (integer 0–99, default 3) in every round.
-It checks the same threshold against the median savings for AB and BA
-separately, and against the saving between the two medians pooled over all
-measured samples. The calculations use batch medians before dividing by the
+It also checks the saving between the medians of all measured samples.
+Within each call order (AB and BA), **both** the median of the per-round
+percentage savings and the saving between the pooled medians must pass.
+For example, four BA savings of 10%, −1%, −1% and 10% have a median of
+4.5%. If the pooled BA median rises from 10,000 to 10,100 ns, the change
+is order-sensitive and fails. The decision uses the values before display
+rounding. The calculations use batch medians before dividing by the
 common call count so an exact 3% saving remains eligible. Byte-for-byte
 copies of the same source share one trial per profile under the first path.
 Code with the same instruction bytes as trial zero never qualifies. This
@@ -250,10 +258,11 @@ selectors under `[benchmark]` in `cppe.toml`. Check each timed function in
 the disassembly. Keep the anchor and address checks intact.
 
 Each UTF-8 line in `workload.txt` starts with `id calls elements` and a
-workload-specific payload. The sum adapter expects an integer or `overflow`
+workload-specific payload of at least one field. The sum adapter expects an integer or `overflow`
 followed by exactly that many signed integers. Use zero calls for check-only
-cases and positive counts for timed cases. IDs must be unique. Calls and
-elements are each capped at one million per row. Pick batches long enough
+cases and positive counts for timed cases. Include at least one timed case.
+IDs must be unique and match `[A-Za-z0-9._-]+`. Calls and elements are each
+capped at one million per row. Pick batches long enough
 to dominate clock noise. The CLI accepts 3–1000 measured pairs and 0–1000
 warm-ups. Input and binary fingerprints cover selected files, not a hermetic
 environment. The harness is a development tool, not an adversarial grader.

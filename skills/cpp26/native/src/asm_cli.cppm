@@ -176,8 +176,10 @@ auto show_selection(const Json& report) -> void {
     const auto minimum = selection.at("min_gain_percent").get<int>();
     const auto threshold =
         minimum ? "save at least " + std::to_string(minimum) + "%" : "reduce time per call";
-    std::cout << "Original  " << trial_name(trials, 0) << ". A change must " << threshold
-              << " in every round, in both order medians and across all samples.\n";
+    std::cout
+        << "Original  " << trial_name(trials, 0) << ". A change must " << threshold
+        << " in every round and across all samples.\n"
+        << "Each call order must pass on both median round and pooled savings before display rounding.\n";
     for (const auto& row : selection.at("workloads").as_array()) {
         const auto choice = row.at("preferred_trial").get<std::size_t>();
         std::cout << row.at("id").get<std::string>() << "  "
@@ -187,7 +189,11 @@ auto show_selection(const Json& report) -> void {
                       << item.at("reason").get<std::string>() << ", pooled saving "
                       << item.at("pooled_gain_percent").get<double>() << "%, median round "
                       << item.at("median_gain_percent").get<double>() << "%, worst round "
-                      << item.at("worst_gain_percent").get<double>() << "%\n";
+                      << item.at("worst_gain_percent").get<double>() << "%, median AB/BA "
+                      << item.at("ab_gain_percent").get<double>() << "%/"
+                      << item.at("ba_gain_percent").get<double>() << "%, pooled AB/BA "
+                      << item.at("pooled_ab_gain_percent").get<double>() << "%/"
+                      << item.at("pooled_ba_gain_percent").get<double>() << "%\n";
         }
     }
     if (selection.at("all_workloads").empty()) {

@@ -73,17 +73,21 @@ auto compare_rounds(const Json& reference, const Json& alternative, bool identic
     }
     const auto worst = std::ranges::min(gains);
     const auto first = order_gain(std::move(ab)), second = order_gain(std::move(ba));
-    const auto weaker = std::min(first, second);
-    const auto pooled = reduction(reference.at("candidate"), alternative.at("candidate"), "median_batch_ns");
+    const auto pooled_gain = [&](std::string_view key) {
+        return reduction(reference.at("candidate"), alternative.at("candidate"), key);
+    };
+    const auto pooled = pooled_gain("median_batch_ns");
+    const auto pooled_ab = pooled_gain("median_ab_batch_ns"), pooled_ba = pooled_gain("median_ba_batch_ns");
+    const auto weaker = std::min({first, second, pooled_ab, pooled_ba});
     std::string reason = "qualified";
     if (identical) {
         reason = "identical-code";
     } else if (worst <= 0) {
         reason = std::ranges::max(gains) > 0 ? "inconsistent" : "no-gain";
-    } else if (weaker <= 0) {
-        reason = "order-sensitive";
     } else if (pooled <= 0) {
         reason = "no-pooled-gain";
+    } else if (weaker <= 0) {
+        reason = "order-sensitive";
     } else if (std::min({worst, weaker, pooled}) < minimum_gain) {
         reason = "below-threshold";
     }
@@ -91,6 +95,8 @@ auto compare_rounds(const Json& reference, const Json& alternative, bool identic
             {"qualified", reason == "qualified"},
             {"round_gain_percent", std::move(raw)},
             {"pooled_gain_percent", pooled},
+            {"pooled_ab_gain_percent", pooled_ab},
+            {"pooled_ba_gain_percent", pooled_ba},
             {"median_gain_percent", median(std::move(gains))},
             {"worst_gain_percent", worst},
             {"ab_gain_percent", first},

@@ -114,7 +114,7 @@ needs. The starter under `assets/starter/` is executable reference code.
 For exact modern syntax, use the runnable examples under `assets/probes/`:
 `reflection.cpp` implements enum-to-name with reflection/expansion statements;
 `contracts.cpp` preserves external validation; `inplace_vector.cpp` tests capacity
-failure. Other files match the feature names listed by `doctor --help`.
+failure. Other files match the feature names listed by `cppe features`.
 
 ## Optimize a hot path
 

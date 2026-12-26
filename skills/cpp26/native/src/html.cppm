@@ -437,11 +437,12 @@ auto selection_summary(const Json& report) -> std::string {
         minimum ? "save at least " + std::to_string(minimum) + "%" : "reduce time per call";
     html += "<p class=note>Reference build · " + build_link(trials, 0) +
             ". Compare candidate time per call across builds. A change must " + threshold +
-            " in every round, in both order medians and across all samples. "
-            "Identical function bytes never qualify.</p><div class=grid>";
-    std::string table =
-        "<div class=scroll tabindex=0><table><thead><tr><th>Workload</th><th>Build</th>"
-        "<th>Verdict</th><th>Pooled</th><th>Median round</th><th>Worst</th><th>AB</th><th>BA</th>";
+            " in every round and across all samples. For each call order (AB and BA), both the median "
+            "round saving and the pooled saving must also pass. Decisions use the values before display "
+            "rounding. Identical function bytes never qualify.</p><div class=grid>";
+    std::string table = "<div class=scroll tabindex=0><table><thead><tr><th>Workload</th><th>Build</th>"
+                        "<th>Verdict</th><th>Pooled</th><th>Median round</th><th>Worst</th>"
+                        "<th>Median AB</th><th>Median BA</th><th>Pooled AB</th><th>Pooled BA</th>";
     for (int i = 1; i <= report.at("rounds").get<int>(); ++i) {
         table += "<th>R" + std::to_string(i) + "</th>";
     }
@@ -462,8 +463,9 @@ auto selection_summary(const Json& report) -> std::string {
             }
             const auto reason = replace_all(field(item, "reason"), "-", " ");
             table += "<tr><td>" + field(row, "id") + "</td><td>" + link + "</td><td>" + reason + "</td>";
-            for (const auto key : {"pooled_gain_percent", "median_gain_percent", "worst_gain_percent",
-                                   "ab_gain_percent", "ba_gain_percent"}) {
+            for (const auto key :
+                 {"pooled_gain_percent", "median_gain_percent", "worst_gain_percent", "ab_gain_percent",
+                  "ba_gain_percent", "pooled_ab_gain_percent", "pooled_ba_gain_percent"}) {
                 table += "<td>" + gain(key) + "</td>";
             }
             for (const auto& value : item.at("round_gain_percent").as_array()) {

@@ -435,11 +435,13 @@ auto decisions() -> void {
         Json result{{"ok", true}, {"benchmarks", Json::array()}};
         result["assembly"]["candidate"]["code_sha256"] = code;
         result["assembly"]["candidate"]["metrics"]["bytes"] = bytes;
-        result["benchmarks"].push_back(Json{{"id", "long"},
-                                            {"elements", 32},
-                                            {"calls", 2},
-                                            {"candidate", Json{{"median_batch_ns", time}}},
-                                            {"round_medians", std::move(medians)}});
+        result["benchmarks"].push_back(
+            Json{{"id", "long"},
+                 {"elements", 32},
+                 {"calls", 2},
+                 {"candidate",
+                  Json{{"median_batch_ns", time}, {"median_ab_batch_ns", time}, {"median_ba_batch_ns", ba}}},
+                 {"round_medians", std::move(medians)}});
         trials.push_back(Json{{"result", std::move(result)}});
     };
     add("original", 64, 100, 100, 100);
@@ -530,6 +532,15 @@ auto selection_boundaries() -> void {
         decide(before, {9500, 10204, 9500, 9500, 10204, 9500, 9500, 9196, 9500, 9500, 9196, 9500});
     require(exact.at("qualified").get<bool>() && exact.at("ba_gain_percent").get<double>() == 3,
             "The midpoint of -2.04 and 8.04 percent qualifies at exactly 3 percent");
+    // The BA savings are 10, -1, -1 and 10 percent. Their median hides a
+    // regression from 10000 to 10100 ns when the BA samples are pooled.
+    const auto reversal =
+        decide({10000, 9000, 10000, 10000, 10000, 10000, 10000, 10000, 10000, 10000, 12000, 10000},
+               {9500, 8100, 9500, 9500, 10100, 9500, 9500, 10100, 9500, 9500, 10800, 9500});
+    require(!reversal.at("qualified").get<bool>() && reversal.at("reason") == Json("order-sensitive") &&
+                reversal.at("ba_gain_percent").get<double>() == 4.5 &&
+                reversal.at("pooled_ba_gain_percent").get<double>() == -1,
+            "The pooled samples must also clear the threshold in both call orders");
     // Each individual round passes. Pooled medians reverse from 97 to 102 ns.
     const auto crossed = decide({114, 113, 98, 96, 85, 93, 95, 94, 103, 96, 117, 118},
                                 {114, 108, 109, 88, 112, 84, 88, 90, 84, 96, 114, 113});

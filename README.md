@@ -156,7 +156,8 @@ Use fresh report paths for each run.
 The [sweep report](skills/cpp26/references/assembly.md#read-a-sweep)
 compares each alternative to your original source under the first profile.
 By default it measures four rounds in alternating order. A change must save
-at least 3% in every round, in both call-order medians and across all samples.
+at least 3% in every round and across all samples. For each call order, the
+median saving across rounds and the pooled saving must both reach 3%.
 The plugin excludes builds that fail checks or match the original machine code.
 Check each workload before choosing. Use `--rounds 1` for a quick look.
 

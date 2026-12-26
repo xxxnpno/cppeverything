@@ -73,13 +73,16 @@ def check_selection(report):
                 return 100 * Fraction(original - clock(index, turn, order)) / Fraction(original)
 
             pooled = reduction(None)
+            pooled_ab, pooled_ba = (reduction(None, order) for order in ("AB", "BA"))
             gains = [reduction(r) for r in range(1, 5)]
             ab, ba = (median(reduction(r, order) for r in range(1, 5)) for order in ("AB", "BA"))
             assert all(math.isclose(x, y, abs_tol=1e-10)
                        for x, y in zip(gains, comparison["round_gain_percent"], strict=True))
-            for key, value in (("pooled", pooled), ("worst", min(gains)), ("median", median(gains)), ("ab", ab), ("ba", ba)):
+            for key, value in (("pooled", pooled), ("worst", min(gains)), ("median", median(gains)),
+                               ("ab", ab), ("ba", ba), ("pooled_ab", pooled_ab), ("pooled_ba", pooled_ba)):
                 assert math.isclose(value, comparison[f"{key}_gain_percent"], abs_tol=1e-10)
-            qualifies = min(*gains, ab, ba, pooled) >= 3 and code[index]["code_sha256"] != code[0]["code_sha256"]
+            qualifies = (min(*gains, ab, ba, pooled, pooled_ab, pooled_ba) >= 3 and
+                         code[index]["code_sha256"] != code[0]["code_sha256"])
             assert qualifies == comparison["qualified"]
             if qualifies:
                 eligible.append((-min(gains), code[index]["metrics"]["bytes"], index))
