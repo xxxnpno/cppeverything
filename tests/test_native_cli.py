@@ -90,6 +90,128 @@ class NativeCLI(unittest.TestCase):
         output = self.raw("features", "checked_add", "--output", fresh, "--json", status=0)
         self.assertEqual(json.loads(output.stdout), json.loads(fresh.read_bytes()))
 
+    def test_build_reports_protect_unrelated_files_and_avoid_explicit_collisions(self):
+        project = self.root / "project"
+        project.mkdir()
+        (project / "oops.cpp").write_text("#define BAD 1\n", encoding="utf-8")
+        for name in ("verification.json", "capabilities.json", "cppe-profile.json", "ctest.xml"):
+            with self.subTest(name=name):
+                build = self.root / ("build-" + name)
+                target = build / name
+                result = self.raw("verify", project, "--build-dir", build, "--output", target, status=2)
+                self.assertIn(b"managed build reports", result.stderr)
+                self.assertFalse(build.exists())
+                result = self.raw("asm", "bench", project, "--html", project / "build/release" / name, status=2)
+                self.assertIn(b"managed build reports", result.stderr)
+                build.mkdir()
+                target.write_bytes(b'{"keep":"user content"}')
+                self.raw("verify", project, "--build-dir", build, status=2)
+                self.assertEqual(target.read_bytes(), b'{"keep":"user content"}')
+                self.assertEqual(list(build.iterdir()), [target])
+
+    def test_build_reports_update_only_for_the_owning_project(self):
+        build = self.root / "out"
+        report = build / "verification.json"
+        first, other = self.root / "one", self.root / "two"
+        for project in (first, other):
+            project.mkdir()
+            (project / "oops.cpp").write_text("#define BAD 1\n", encoding="utf-8")
+        run = self.raw("verify", first, "--build-dir", build, status=1)
+        self.assertIn(b"oops.cpp:1 CPPE001", run.stdout)
+        retry = self.raw("verify", first, "--build-dir", build, "--json", status=1)
+        self.assertEqual(json.loads(retry.stdout), json.loads(report.read_bytes()))
+        before = report.read_bytes()
+        self.raw("verify", other, "--build-dir", build, status=2)
+        self.assertEqual(report.read_bytes(), before)
+        copy = self.root / "user.json"
+        os.link(report, copy)
+        self.raw("verify", first, "--build-dir", build, status=2)
+        self.assertEqual(copy.read_bytes(), before)
+        if os.name != "nt":
+            report.unlink()
+            report.symlink_to(copy)
+            self.raw("verify", first, "--build-dir", build, status=2)
+            self.assertEqual(copy.read_bytes(), before)
+
+    def test_build_report_retry_with_trailing_separator(self):
+        project, build = self.root / "work", self.root / "tree"
+        project.mkdir()
+        (project / "oops.cpp").write_text("#error blocked\n", encoding="utf-8")
+        args = ["verify", project, "--build-dir", str(build) + os.sep, "--json"]
+        first = json.loads(self.raw(*args, status=1).stdout)
+        retry = json.loads(self.raw(*args, status=1).stdout)
+        self.assertEqual(first["build_dir"], retry["build_dir"])
+        self.assertFalse(first["build_dir"].endswith("/"))
+        # A previous version could record a trailing separator on first use.
+        first["build_dir"] += "/"
+        (build / "verification.json").write_text(json.dumps(first), encoding="utf-8")
+        self.raw("verify", project, "--build-dir", build, status=1)
+
+    def test_build_report_ownership_respects_filesystem_case(self):
+        project, build = self.root / "work", self.root / "tree"
+        project.mkdir()
+        (project / "oops.cpp").write_text("#error blocked\n", encoding="utf-8")
+        self.raw("verify", project, "--build-dir", build, status=1)
+        original = (build / "verification.json").read_bytes()
+        for source, target in ((self.root / "WORK", build), (project, self.root / "TREE")):
+            with self.subTest(source=source, target=target):
+                if not source.exists():
+                    source.mkdir()
+                    (source / "oops.cpp").write_text("#error blocked\n", encoding="utf-8")
+                if not target.exists():
+                    target.mkdir()
+                    (target / "verification.json").write_bytes(original)
+                same = source.samefile(project) and target.samefile(build)
+                self.raw("verify", source, "--build-dir", target, status=1 if same else 2)
+                if not same:
+                    self.assertEqual((target / "verification.json").read_bytes(), original)
+
+    def test_legacy_junit_counts_are_insufficient_for_replacement(self):
+        project = self.root / "project"
+        project.mkdir()
+        (project / "oops.cpp").write_text("#error blocked\n", encoding="utf-8")
+        build = self.root / "tree"
+        args = ["verify", project, "--build-dir", build, "--json"]
+        record = build / "verification.json"
+        previous = json.loads(self.raw(*args, status=1).stdout)
+        del previous["managed_reports"]
+        previous["tests"] = {"tests": 1, "failures": 0, "errors": 0, "disabled": 0, "skipped": 0}
+        record.write_text(json.dumps(previous), encoding="utf-8")
+        xml = build / "ctest.xml"
+        foreign = b'<testsuite tests="1"><testcase name="mine"/></testsuite>'
+        xml.write_bytes(foreign)
+        self.raw(*args, status=2)
+        self.assertEqual(xml.read_bytes(), foreign)
+        self.assertEqual(json.loads(record.read_text(encoding="utf-8")), previous)
+
+    def test_build_report_ownership_survives_an_interrupted_publication(self):
+        project = self.root / "work"
+        project.mkdir()
+        (project / "oops.cpp").write_text("#error blocked\n", encoding="utf-8")
+        build = self.root / "tree"
+        args = ["verify", project, "--build-dir", build, "--json"]
+        record = build / "verification.json"
+        proof = json.loads(self.raw(*args, status=1).stdout)
+        self.assertEqual(proof["managed_reports"], {})
+        for name, contents in (
+                ("ctest.xml", b'<testsuite tests="1"><testcase name="mine"/></testsuite>'),
+                ("capabilities.json", b'{"compiler":"x","features":{},"profile_flags":[],"artifacts":{}}')):
+            with self.subTest(name=name):
+                sibling = build / name
+                sibling.write_bytes(contents)
+                self.raw(*args, status=2)
+                self.assertEqual(sibling.read_bytes(), contents)
+                digest = hashlib.sha256(contents).hexdigest()
+                proof["pending_report"] = {name: digest}
+                record.write_text(json.dumps(proof), encoding="utf-8")
+                proof = json.loads(self.raw(*args, status=1).stdout)
+                self.assertNotIn("pending_report", proof)
+                self.assertEqual(proof["managed_reports"][name], digest)
+                sibling.write_bytes(contents + b"\n")
+                self.raw(*args, status=2)
+                self.assertEqual(sibling.read_bytes(), contents + b"\n")
+                sibling.write_bytes(contents)
+
     def port(self, *, status=0, bench=False):
         self.manifest.write_text(json.dumps(self.data), encoding="utf-8")
         args = ["port", "bench" if bench else "check", self.manifest, "--json"]

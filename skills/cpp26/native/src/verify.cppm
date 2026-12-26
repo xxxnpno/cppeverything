@@ -4,6 +4,7 @@ import cppe.common;
 import cppe.catalog;
 import cppe.lint;
 import cppe.probes;
+import cppe.reports;
 import cppe.process;
 
 namespace cppe {
@@ -58,6 +59,13 @@ auto same_profile(Json saved, const Json& current) -> bool {
             saved["identity"] = std::move(text);
         }
     }
+    if (const auto source = saved.find("source"); source && source->is_string()) {
+        const auto location = current.find("source");
+        if (location && location->is_string() &&
+            same_directory(path_from(source->get<std::string>()), path_from(location->get<std::string>()))) {
+            saved["source"] = *location;
+        }
+    }
     return saved == current;
 }
 
@@ -72,8 +80,8 @@ auto verify(const Context& context, const fs::path& directory, std::string_view 
     if (build_type != "Debug" && build_type != "Release") {
         throw std::invalid_argument("Build type must be Debug or Release");
     }
-    const auto suffix = lower(std::string(build_type)) + (sanitize ? "-sanitize" : "");
-    const auto build = build_directory ? resolved(*build_directory) : root / "build" / suffix;
+    const auto build = build_folder(root, build_type, sanitize, build_directory);
+    BuildReports files(root, build);
     Json report{{"schema_version", 1},
                 {"kind", "verification"},
                 {"project", path_text(root)},
@@ -90,6 +98,17 @@ auto verify(const Context& context, const fs::path& directory, std::string_view 
     const auto stage = [&](std::string_view name, bool ok, Json details) -> void {
         if (log) {
             (*log)(std::string(name) + ": " + (ok ? "PASS" : "FAIL"));
+            if (!ok) {
+                if (const auto error = details.find("error")) {
+                    (*log)(error->get<std::string>());
+                } else if (const auto findings = details.find("findings"); findings && !findings->empty()) {
+                    const auto& item = findings->as_array().front();
+                    (*log)(item.at("path").get<std::string>() + ":" + item.at("line").dump() + " " +
+                           item.at("rule").get<std::string>() + " " + item.at("message").get<std::string>());
+                } else if (name == "source-policy") {
+                    (*log)("No C++ sources found in the configured scan roots.");
+                }
+            }
             if (const auto output = details.find("output");
                 output && output->is_string() && !output->empty()) {
                 (*log)(output->get<std::string>());
@@ -108,7 +127,7 @@ auto verify(const Context& context, const fs::path& directory, std::string_view 
             }
         }
         report["seconds"] = std::round(seconds_since(started) * 1000) / 1000;
-        write_json(build / "verification.json", report);
+        files.checkpoint(report);
         return Json(std::move(report));
     };
     Json stamps = benchmark_inputs ? *benchmark_inputs : Json::object();
@@ -120,6 +139,10 @@ auto verify(const Context& context, const fs::path& directory, std::string_view 
     const auto policy = lint(root, &stamps);
     const auto digest = sha256(stamps.dump());
     report["inputs_sha256"] = digest;
+    // Decide reuse before recording any new compiler or test results.
+    const bool existing = fs::exists(build / "build.ninja") || fs::exists(build / ".ninja_log") ||
+                          fs::exists(build / "CMakeFiles") || fs::exists(build / "CMakeCache.txt");
+    const bool clean = existing && !reusable_build(build, digest, benchmark_inputs != nullptr);
     const bool policy_ok = policy.at("ok").get<bool>() && policy.at("findings").empty();
     stage("source-policy", policy_ok, policy);
     if (!policy_ok) {
@@ -146,7 +169,7 @@ auto verify(const Context& context, const fs::path& directory, std::string_view 
     report["capabilities"] = probe;
     stage("capabilities", probe.at("ok").get<bool>(),
           Json{{"required", probe.at("required")}, {"scope", probe.at("scope")}});
-    write_json(build / "capabilities.json", probe);
+    files.publish(report, "capabilities.json", probe.dump(2) + "\n");
     if (!probe.at("ok").get<bool>()) {
         return finish();
     }
@@ -165,16 +188,11 @@ auto verify(const Context& context, const fs::path& directory, std::string_view 
               Json{{"error", "Compiler/flags/artifacts changed. Choose a fresh --build-dir."}});
         return finish();
     }
-    write_json(profile_path, profile);
+    files.publish(report, "cppe-profile.json", profile.dump(2) + "\n");
     stage("build-profile", true, profile);
-    // CMake can regenerate build.ninja while reusing the old log and objects.
-    // A missing generator file alone does not establish a fresh build tree.
-    const bool existing = fs::exists(build / "build.ninja") || fs::exists(build / ".ninja_log") ||
-                          fs::exists(build / "CMakeFiles") || fs::exists(build / "CMakeCache.txt");
-    const bool clean = existing && !reusable_build(build, digest, benchmark_inputs != nullptr);
     report["clean_first"] = clean;
     // Leave an unsuccessful record even if this process stops partway through a build.
-    write_json(build / "verification.json", report);
+    files.checkpoint(report);
     Strings build_command{"cmake", "--build", path_text(build), "--parallel", "2"};
     if (clean) {
         build_command.push_back("--clean-first");
@@ -201,8 +219,8 @@ auto verify(const Context& context, const fs::path& directory, std::string_view 
             if (name == "test") {
                 if (fs::is_regular_file(xml)) {
                     const auto bytes = read_bytes(xml);
-                    write_bytes(build / "ctest.xml", bytes);
                     report["tests"] = junit_summary(bytes, benchmark_inputs ? "kernel_contract" : nullptr);
+                    files.publish(report, "ctest.xml", bytes);
                     if (passed) {
                         const auto reason = test_evidence(report.at("tests"), benchmark_inputs != nullptr);
                         if (!reason.empty()) {

@@ -2,6 +2,7 @@ export module cppe.arguments;
 import std;
 import cppe.common;
 import cppe.html;
+import cppe.reports;
 
 export namespace cppe {
 struct Arguments {
@@ -103,11 +104,28 @@ auto positive_timeout(const Arguments& arguments, int fallback) -> double {
 }
 
 auto check_report_paths(const Arguments& args) -> void {
+    std::optional<fs::path> build;
+    if ((args.has("--output") || args.has("--html")) && !args.positional.empty()) {
+        const auto& words = args.positional;
+        const bool verify = words[0] == "verify";
+        if (verify || (words.size() == 3 && words[0] == "asm" && words[1] == "bench")) {
+            std::optional<fs::path> supplied;
+            if (args.has("--build-dir")) {
+                supplied = path_from(args.get("--build-dir"));
+            }
+            const auto directory = path_from(verify ? (words.size() > 1 ? words[1] : ".") : words[2]);
+            build = build_folder(directory, verify ? args.get("--build-type", "Debug") : "Release",
+                                 args.has("--sanitize"), supplied);
+        }
+    }
     for (const auto option : {"--output", "--html"}) {
         if (!args.has(option)) {
             continue;
         }
         const auto target = path_from(args.get(option));
+        if (build) {
+            check_build_destination(*build, target);
+        }
         if (target.filename().empty() || fs::exists(target) || fs::is_symlink(target)) {
             throw std::invalid_argument("Choose a new report filename: " + path_text(target));
         }

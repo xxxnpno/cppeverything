@@ -48,7 +48,7 @@ target_link_libraries(cppe_parsers PRIVATE nlohmann_json::nlohmann_json tomlplus
 target_compile_options(cppe_parsers PRIVATE -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -Werror)
 add_library(cppe_core)
 target_sources(cppe_core PUBLIC FILE_SET CXX_MODULES FILES
-  src/format.cppm src/data.cppm src/platform.cppm src/common.cppm
+  src/format.cppm src/data.cppm src/platform.cppm src/common.cppm src/reports.cppm
   src/catalog.cppm src/scaffold.cppm src/lint.cppm src/process.cppm src/probes.cppm
   src/verify.cppm src/metrics.cppm src/manifest.cppm src/port.cppm src/ledger.cppm
   src/evaluation.cppm src/disassembly.cppm src/assembly.cppm src/mca.cppm
