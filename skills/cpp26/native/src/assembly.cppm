@@ -4,6 +4,29 @@ import cppe.common;
 export import cppe.disassembly;
 
 export namespace cppe::assembly {
+// Totals cover the complete function. Keep addresses, offsets and loop edges
+// local to each physical range, since the linker may place them far apart.
+auto include_cold_parts(Json& entry, Json parts, std::string_view bytes) -> void {
+    if (parts.empty()) {
+        return;
+    }
+    entry["entry_metrics"] = Json(entry.at("metrics"));
+    entry["entry_code_sha256"] = Json(entry.at("code_sha256"));
+    for (const auto& part : parts.as_array()) {
+        for (const auto key : {"metrics", "mnemonics"}) {
+            auto& totals = entry[key];
+            for (const auto& [name, count] : part.at(key).items()) {
+                totals[name] = totals.value(name, std::uint64_t{}) + count.get<std::uint64_t>();
+            }
+        }
+    }
+    if (entry.at("metrics").at("bytes").get<std::size_t>() != bytes.size()) {
+        throw std::invalid_argument("Incomplete byte range in split function");
+    }
+    entry["code_sha256"] = sha256(bytes);
+    entry["cold_fragments"] = std::move(parts);
+}
+
 class Artifact {
     fs::path path_;
     std::string tool_;
@@ -55,9 +78,21 @@ public:
     }
     [[nodiscard]] auto inspect(std::string_view query) const -> Json {
         const auto symbol = resolve_symbol(table_, query);
-        const auto raw =
-            read({"-M", "intel", "--insn-width=16", "--disassemble-zeroes", "--disassemble=" + symbol.name});
-        auto result = decode(raw, symbol);
+        const auto cold = cold_parts(table_, symbol);
+        std::string bytes;
+        const auto disassemble = [&](const Symbol& part) {
+            const auto raw = read(
+                {"-M", "intel", "--insn-width=16", "--disassemble-zeroes", "--disassemble=" + part.name});
+            return decode(raw, part, cold.empty() ? nullptr : &bytes);
+        };
+        auto result = disassemble(symbol);
+        if (!cold.empty()) {
+            Json parts = Json::array();
+            for (const auto& part : cold) {
+                parts.push_back(disassemble(part));
+            }
+            include_cold_parts(result, std::move(parts), bytes);
+        }
         result["artifact"] = metadata();
         return result;
     }
@@ -72,7 +107,6 @@ struct Checks {
 
 auto check_code(const Json& code, const Checks& requests) -> Json {
     Json checks = Json::array();
-    const auto& instructions = code.at("instructions").as_array();
     for (const bool require : {true, false}) {
         for (const auto& name : require ? requests.required : requests.forbidden) {
             if (!valid_mnemonic(name)) {
@@ -90,21 +124,37 @@ auto check_code(const Json& code, const Checks& requests) -> Json {
         if (sequence.size() < 2 || !std::ranges::all_of(sequence, valid_mnemonic)) {
             throw std::invalid_argument("Use comma-separated adjacent mnemonics such as add,jo");
         }
-        Json hits = Json::array();
-        for (std::size_t start{}; start + sequence.size() <= instructions.size(); ++start) {
-            std::size_t index{};
-            while (index < sequence.size() &&
-                   instructions[start + index].at("mnemonic").get<std::string>() == sequence[index]) {
-                ++index;
+        Json hits = Json::array(), cold_hits = Json::array();
+        const auto scan = [&](const Json& part, bool cold) {
+            const auto& instructions = part.at("instructions").as_array();
+            for (std::size_t start{}; start + sequence.size() <= instructions.size(); ++start) {
+                std::size_t index{};
+                while (index < sequence.size() &&
+                       instructions[start + index].at("mnemonic").get<std::string>() == sequence[index]) {
+                    ++index;
+                }
+                if (index == sequence.size()) {
+                    const auto& offset = instructions[start].at("offset");
+                    if (cold) {
+                        cold_hits.push_back(Json{{"symbol", part.at("symbol")}, {"offset", offset}});
+                    } else {
+                        hits.push_back(offset);
+                    }
+                }
             }
-            if (index == sequence.size()) {
-                hits.push_back(instructions[start].at("offset"));
+        };
+        scan(code, false);
+        if (const auto parts = code.find("cold_fragments")) {
+            for (const auto& part : parts->as_array()) {
+                scan(part, true);
             }
         }
+        const auto count = hits.size() + cold_hits.size();
         checks.push_back(Json{{"rule", "sequence"},
                               {"mnemonic", expression},
-                              {"count", hits.size()},
-                              {"ok", !hits.empty()},
+                              {"count", count},
+                              {"ok", count != 0},
+                              {"cold_hits", std::move(cold_hits)},
                               {"offsets", std::move(hits)}});
     }
     for (const auto& [metric, limit] : requests.limits) {
@@ -125,6 +175,13 @@ auto listing(const Json& code) -> Strings {
     Strings result;
     for (const auto& row : code.at("instructions").as_array()) {
         result.push_back(row.at("display").get<std::string>());
+    }
+    if (const auto parts = code.find("cold_fragments")) {
+        for (const auto& part : parts->as_array()) {
+            for (const auto& row : part.at("instructions").as_array()) {
+                result.push_back("[cold] " + row.at("display").get<std::string>());
+            }
+        }
     }
     return result;
 }

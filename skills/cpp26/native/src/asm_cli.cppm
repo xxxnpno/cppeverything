@@ -19,16 +19,30 @@ auto show_code(const Json& report, bool listing) -> void {
                   << metrics.at("instructions").dump() << " instructions, " << metrics.at("bytes").dump()
                   << " bytes, " << metrics.at("calls").dump() << " calls, "
                   << metrics.at("conditional_branches").dump() << " conditional branches\n";
+        if (const auto parts = code.find("cold_fragments")) {
+            std::cout << "  Entry " << code.at("entry_metrics").at("bytes").dump()
+                      << " bytes. Total includes " << parts->size() << " cold fragment(s).\n";
+        }
     }
     if (listing) {
         if (const auto comparison = report.find("comparison")) {
             const auto diff = comparison->at("diff").get<Strings>();
             std::cout << (diff.empty() ? "No instruction text changes." : join(diff, "\n")) << '\n';
         } else {
-            for (const auto& instruction : report.at("candidate").at("instructions").as_array()) {
-                std::cout << "  +0x" << hex(instruction.at("offset").get<std::uint64_t>(), 4) << "  "
-                          << instruction.at("bytes").get<std::string>() << "\t"
-                          << instruction.at("display").get<std::string>() << '\n';
+            const auto print = [](const Json& part) {
+                for (const auto& instruction : part.at("instructions").as_array()) {
+                    std::cout << "  +0x" << hex(instruction.at("offset").get<std::uint64_t>(), 4) << "  "
+                              << instruction.at("bytes").get<std::string>() << "\t"
+                              << instruction.at("display").get<std::string>() << '\n';
+                }
+            };
+            const auto& code = report.at("candidate");
+            print(code);
+            if (const auto parts = code.find("cold_fragments")) {
+                for (const auto& part : parts->as_array()) {
+                    std::cout << "  Cold fragment  " << part.at("symbol").get<std::string>() << '\n';
+                    print(part);
+                }
             }
         }
         int index{};
@@ -122,26 +136,33 @@ auto show_benchmark(const Json& report) -> void {
     std::cout << report.at("scope").get<std::string>() << '\n';
 }
 
+auto trial_name(const Json& trials, std::size_t index, bool full_path = false) -> std::string {
+    const auto& trial = trials[index];
+    const auto file = path_from(trial.at("implementation").get<std::string>());
+    return "Trial " + std::to_string(index) + "  " + path_text(full_path ? file : file.filename()) + " / " +
+           trial.at("profile").get<std::string>();
+}
+
 auto show_selection(const Json& report) -> void {
     const auto& selection = report.at("selection");
-    std::cout << "\nComparison with trial 0 over " << report.at("rounds").dump() << " round(s)\n";
+    const auto& trials = report.at("trials");
+    const auto rounds = report.at("rounds").get<int>();
+    std::cout << "\nComparison over " << rounds << (rounds == 1 ? " round\n" : " rounds\n");
     if (selection.at("status").get<std::string>() != "compared") {
         std::cout << "No recommendation (" << selection.at("status").get<std::string>() << ").\n";
         return;
     }
-    const auto name = [&](std::size_t index) {
-        const auto& trial = report.at("trials")[index];
-        return path_text(path_from(trial.at("implementation").get<std::string>()).filename()) + " / " +
-               trial.at("profile").get<std::string>();
-    };
-    std::cout << "Original  " << name(0) << ". Minimum time saving "
-              << selection.at("min_gain_percent").dump() << "% in every round and both order medians.\n";
+    const auto minimum = selection.at("min_gain_percent").get<int>();
+    const auto threshold =
+        minimum ? "save at least " + std::to_string(minimum) + "%" : "reduce time per call";
+    std::cout << "Original  " << trial_name(trials, 0) << ". A change must " << threshold
+              << " in every round and both order medians.\n";
     for (const auto& row : selection.at("workloads").as_array()) {
         const auto choice = row.at("preferred_trial").get<std::size_t>();
         std::cout << row.at("id").get<std::string>() << "  "
-                  << (choice ? "prefer " + name(choice) : "keep original") << '\n';
+                  << (choice ? "prefer " + trial_name(trials, choice) : "keep original") << '\n';
         for (const auto& item : row.at("comparisons").as_array()) {
-            std::cout << "  " << name(item.at("trial").get<std::size_t>()) << "  "
+            std::cout << "  " << trial_name(trials, item.at("trial").get<std::size_t>()) << "  "
                       << item.at("reason").get<std::string>() << ", median saving "
                       << item.at("median_gain_percent").get<double>() << "%, worst "
                       << item.at("worst_gain_percent").get<double>() << "%\n";
@@ -151,7 +172,7 @@ auto show_selection(const Json& report) -> void {
         std::cout << "No change qualified on every workload.\n";
     }
     for (const auto& index : selection.at("all_workloads").as_array()) {
-        std::cout << "Qualified on every workload  " << name(index.get<std::size_t>()) << '\n';
+        std::cout << "Qualified on every workload  " << trial_name(trials, index.get<std::size_t>()) << '\n';
     }
 }
 
@@ -229,19 +250,21 @@ export auto assembly_cli(const Context& context, const Arguments& args) -> int {
     } else if (action == "bench") {
         show_benchmark(result);
     } else {
-        for (const auto& trial : result.at("trials").as_array()) {
-            std::cout << '\n'
-                      << trial.at("implementation").get<std::string>() << " / "
-                      << trial.at("profile").get<std::string>() << '\n';
-            show_benchmark(trial.at("result"));
+        const auto& trials = result.at("trials");
+        for (std::size_t index{}; index < trials.size(); ++index) {
+            const auto& measurement = trials[index].at("result");
+            std::cout << '\n' << trial_name(trials, index, true) << '\n';
+            if (measurement.contains("failed_round")) {
+                std::cout << "Timing stopped in round " << measurement.at("failed_round").dump() << ".\n";
+            }
+            show_benchmark(measurement);
         }
         for (const auto& row : result.at("tradeoffs").as_array()) {
             std::cout << "\nSize and time tradeoffs for " << row.at("id").get<std::string>() << '\n';
             for (const auto& point : row.at("frontier").as_array()) {
-                const auto& trial = result.at("trials")[point.at("trial").get<std::size_t>()];
-                std::cout << "  " << trial.at("implementation").get<std::string>() << " / "
-                          << trial.at("profile").get<std::string>() << "  " << point.at("bytes").dump()
-                          << " bytes, " << point.at("median_ns_per_call").get<double>() << " ns/call, MAD "
+                std::cout << "  " << trial_name(trials, point.at("trial").get<std::size_t>()) << "  "
+                          << point.at("bytes").dump() << " bytes, "
+                          << point.at("median_ns_per_call").get<double>() << " ns/call, MAD "
                           << point.at("mad_ns_per_call").get<double>() << " ns\n";
             }
         }

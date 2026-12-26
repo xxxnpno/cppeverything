@@ -113,28 +113,42 @@ auto listing(const Json& code, const std::string& id, const std::set<std::size_t
     html += candidate ? "B · Candidate" : "A · Baseline";
     html += "</div><h3>" + name(code) + "</h3><small title=\"" + escape(digest) + "\">SHA-256 · " +
             escape(digest.substr(0, 16)) + "</small></div><div class=lines tabindex=0>";
-    const auto& rows = code.at("instructions").as_array();
-    std::set<std::int64_t> offsets;
-    for (const auto& item : rows) {
-        offsets.insert(item.at("offset").get<std::int64_t>());
-    }
-    for (std::size_t index{}; index < rows.size(); ++index) {
-        const auto& item = rows[index];
-        const auto offset = item.at("offset").get<std::uint64_t>();
-        const auto target = item.value<std::int64_t>("target_offset", -1);
-        html += "<div class=\"insn";
-        if (changed.contains(index)) {
-            html += candidate ? " added" : " removed";
+    std::size_t position{};
+    const auto append = [&](const Json& part, const std::string& prefix) {
+        const auto& rows = part.at("instructions").as_array();
+        std::set<std::int64_t> offsets;
+        for (const auto& item : rows) {
+            offsets.insert(item.at("offset").get<std::int64_t>());
         }
-        if (item.at("kind").get<std::string>() == "conditional") {
-            html += " branch";
+        for (std::size_t index{}; index < rows.size(); ++index) {
+            const auto& item = rows[index];
+            const auto offset = item.at("offset").get<std::uint64_t>();
+            const auto target = item.value<std::int64_t>("target_offset", -1);
+            html += "<div class=\"insn";
+            if (changed.contains(position++)) {
+                html += candidate ? " added" : " removed";
+            }
+            if (item.at("kind").get<std::string>() == "conditional") {
+                html += " branch";
+            }
+            html += "\" id=\"" + prefix + std::to_string(offset) + "\" title=\"" + field(item, "bytes") +
+                    "\"><span>+0x" + hex(offset, 2) + "</span><b>";
+            const auto text = field(item, "display");
+            html += offsets.contains(target)
+                        ? "<a href=\"#" + prefix + std::to_string(target) + "\">" + text + "</a>"
+                        : text;
+            html += "</b></div>";
         }
-        html += "\" id=\"" + id + std::to_string(offset) + "\" title=\"" + field(item, "bytes") +
-                "\"><span>+0x" + hex(offset, 2) + "</span><b>";
-        const auto text = field(item, "display");
-        html += offsets.contains(target) ? "<a href=\"#" + id + std::to_string(target) + "\">" + text + "</a>"
-                                         : text;
-        html += "</b></div>";
+    };
+    append(code, id);
+    if (const auto cold = code.find("cold_fragments")) {
+        std::size_t index{};
+        for (const auto& part : cold->as_array()) {
+            html += "<div class=caption><span class=label>Cold fragment · " +
+                    numeric(part.at("metrics"), "bytes") + " bytes · " + field(part, "address") +
+                    "</span></div>";
+            append(part, id + "cold" + std::to_string(++index) + "-");
+        }
     }
     return html + "</div></div>";
 }
@@ -143,6 +157,11 @@ auto instructions(const Json& report, const std::string& id) -> std::string {
     const bool paired = report.contains("baseline");
     std::string html = "<section><h2>Instruction listing</h2><p class=note>Follow underlined branches to "
                        "their targets. Hover over an instruction for its bytes.</p>";
+    if (report.at("candidate").contains("cold_fragments") ||
+        (paired && report.at("baseline").contains("cold_fragments"))) {
+        html +=
+            "<p class=note>Totals and checks include cold fragments. Each fragment has its own offsets.</p>";
+    }
     if (paired) {
         html += "<p class=note><span class=\"key removed\">Baseline only</span> <span class=\"key "
                 "added\">Candidate only</span> · Local branch destinations use relative offsets.</p><div "
@@ -158,6 +177,14 @@ auto instructions(const Json& report, const std::string& id) -> std::string {
             html += "<p><code>" + field(*code, "symbol") + "</code></p><p><code>" +
                     field(*code, "code_sha256") + "</code></p><p class=note>" +
                     numeric(*code, "trailing_nop_bytes") + " trailing alignment bytes excluded</p>";
+            if (const auto cold = code->find("cold_fragments")) {
+                html += "<p class=note>Entry · " + numeric(code->at("entry_metrics"), "bytes") +
+                        " bytes</p><p><code>" + field(*code, "entry_code_sha256") + "</code></p>";
+                for (const auto& part : cold->as_array()) {
+                    html += "<p><code>" + field(part, "symbol") + "</code></p><p><code>" +
+                            field(part, "code_sha256") + "</code></p>";
+                }
+            }
         }
     }
     return html + "</details></section>";
@@ -302,11 +329,15 @@ auto summary(const Json& report, const std::string& id) -> std::string {
     return metrics(code) + timings(report) + instructions(code, id);
 }
 
-auto build_link(const Json& trials, std::size_t index) -> std::string {
+auto build_label(const Json& trials, std::size_t index) -> std::string {
     const auto& trial = trials[index];
     const auto file = path_from(trial.at("implementation").get<std::string>()).filename();
-    return "<a href=\"#build" + std::to_string(index) + "\">" + escape(path_text(file)) + " · " +
-           field(trial, "profile") + "</a>";
+    return "Trial " + std::to_string(index) + " · " + escape(path_text(file)) + " · " +
+           field(trial, "profile");
+}
+
+auto build_link(const Json& trials, std::size_t index) -> std::string {
+    return "<a href=\"#build" + std::to_string(index) + "\">" + build_label(trials, index) + "</a>";
 }
 
 auto selection_summary(const Json& report) -> std::string {
@@ -325,10 +356,12 @@ auto selection_summary(const Json& report) -> std::string {
         }
         return html + "</p></section>";
     }
-    html += "<p class=note>Trial 0 is " + build_link(trials, 0) +
-            ". Compare candidate time per call across builds. A change must save at least " +
-            numeric(selection, "min_gain_percent") +
-            "% in every round and in both order medians. "
+    const auto minimum = selection.at("min_gain_percent").get<int>();
+    const auto threshold =
+        minimum ? "save at least " + std::to_string(minimum) + "%" : "reduce time per call";
+    html += "<p class=note>Reference build · " + build_link(trials, 0) +
+            ". Compare candidate time per call across builds. A change must " + threshold +
+            " in every round and in both order medians. "
             "Identical function bytes never qualify.</p><div class=grid>";
     std::string table = "<div class=scroll tabindex=0><table><thead><tr><th>Workload</th><th>Build</th>"
                         "<th>Verdict</th><th>Median</th><th>Worst</th><th>AB</th><th>BA</th>";
@@ -386,7 +419,7 @@ auto selection_summary(const Json& report) -> std::string {
 }
 
 auto sweep(const Json& report) -> std::string {
-    const auto& trials = report.at("trials").as_array();
+    const auto& trials = report.at("trials");
     std::string html = selection_summary(report);
     if (!report.at("tradeoffs").empty()) {
         html += "<section><h2>Size and time tradeoffs</h2><p class=note>Each row is a passing build. No "
@@ -398,22 +431,18 @@ auto sweep(const Json& report) -> std::string {
         for (const auto& row : report.at("tradeoffs").as_array()) {
             for (const auto& point : row.at("frontier").as_array()) {
                 const auto index = point.at("trial").get<std::size_t>();
-                const auto& trial = trials.at(index);
-                html +=
-                    "<tr><td>" + field(row, "id") + "</td><td><a href=\"#build" + std::to_string(index) +
-                    "\">" +
-                    escape(path_text(path_from(trial.at("implementation").get<std::string>()).filename())) +
-                    " · " + field(trial, "profile") + "</a></td><td>" + numeric(point, "bytes") +
-                    "</td><td>" + number(point.at("median_ns_per_call").get<double>()) + "</td><td>" +
-                    number(point.at("mad_ns_per_call").get<double>()) + "</td></tr>";
+                html += "<tr><td>" + field(row, "id") + "</td><td>" + build_link(trials, index) +
+                        "</td><td>" + numeric(point, "bytes") + "</td><td>" +
+                        number(point.at("median_ns_per_call").get<double>()) + "</td><td>" +
+                        number(point.at("mad_ns_per_call").get<double>()) + "</td></tr>";
             }
         }
         html += "</tbody></table></div></section>";
     }
     html += "<section><h2>Candidate measurements</h2><p class=note>Median nanoseconds per call. Matching "
             "hashes indicate identical function bytes.</p>";
-    auto headings = Strings{"Implementation", "Profile", "Bytes", "SHA-256"};
-    for (const auto& trial : trials) {
+    auto headings = Strings{"Build", "Bytes", "SHA-256"};
+    for (const auto& trial : trials.as_array()) {
         const auto& result = trial.at("result");
         if (!result.at("ok").get<bool>()) {
             continue;
@@ -429,13 +458,9 @@ auto sweep(const Json& report) -> std::string {
     }
     html += "</tr></thead><tbody>";
     std::string panels;
-    std::size_t index{};
-    for (const auto& trial : trials) {
-        const auto label =
-            escape(path_text(path_from(trial.at("implementation").get<std::string>()).filename()));
-        const auto profile = field(trial, "profile");
-        const auto& result = trial.at("result");
-        html += "<tr><td>" + std::to_string(index) + " · " + label + "</td><td>" + profile + "</td>";
+    for (std::size_t index{}; index < trials.size(); ++index) {
+        const auto& result = trials[index].at("result");
+        html += "<tr><td>" + build_link(trials, index) + "</td>";
         if (result.at("ok").get<bool>()) {
             const auto& code = result.at("assembly").at("candidate");
             html += "<td>" + numeric(code.at("metrics"), "bytes") + "</td><td><code>" +
@@ -444,17 +469,19 @@ auto sweep(const Json& report) -> std::string {
                 html += "<td>" + number(row.at("candidate").at("median_ns_per_call").get<double>()) + "</td>";
             }
         } else {
-            html += "<td colspan=\"" + std::to_string(headings.size() - 2) + "\">" + field(result, "status") +
-                    "</td>";
+            html += "<td colspan=\"" + std::to_string(headings.size() - 1) + "\">" + field(result, "status");
+            if (result.contains("failed_round")) {
+                html += " in round " + numeric(result, "failed_round");
+            }
+            html += "</td>";
         }
         html += "</tr>";
         panels += "<details class=panel id=build" + std::to_string(index) + "><summary>" +
-                  std::to_string(index) + " · " + label + " · " + profile + " · " + field(result, "status") +
-                  "</summary>";
+                  build_label(trials, index) + " · " + field(result, "status") + "</summary>";
         if (result.at("ok").get<bool>()) {
             panels += "<p class=note>" + timing_context(result) + "</p>";
         }
-        panels += summary(result, "trial" + std::to_string(++index)) + "</details>";
+        panels += summary(result, "trial" + std::to_string(index)) + "</details>";
     }
     return html + "</tbody></table></div><p class=note>" + field(report, "scope") +
            "</p></section><h2>Individual builds</h2>" + panels;

@@ -27,6 +27,18 @@ inspect a single object. With inlining, identical code folding, LTO or stripped
 symbols, inspect a named caller or the unstripped linked image from that build.
 A separate no-inline test can explain a transformation but changes the program.
 
+On ELF, [GCC can partition unlikely paths](https://gcc.gnu.org/onlinedocs/gcc/Optimize-Options.html#index-freorder-blocks-and-partition)
+into a separate symbol. A matching `.cold` or `[clone .cold]` fragment, including
+numbered variants, belongs to its exact parent. The report's totals, mnemonic
+checks, budgets and comparisons include these fragments. The combined
+`code_sha256` covers the entry bytes followed by fragment bytes in symbol-name
+order. `entry_metrics` and `entry_code_sha256` describe the entry range alone.
+Each `cold_fragments` item has its own instructions, offsets and loop edges.
+Sequences cannot cross physical ranges. `offsets` lists entry matches and
+`cold_hits` identifies matches in each fragment. To model a loop in a cold
+path, select its exact full symbol. Other clones and overloads still require
+an unambiguous selector.
+
 `--baseline-symbol` alone compares two functions in one binary. With
 `--baseline` it selects the old name in another binary. Keep target, ABI and
 flags fixed for a source comparison. Verify the linked image after changes
@@ -162,8 +174,8 @@ grouping uses identical instruction bytes. Check calling context separately.
 
 Trial zero uses the original source with the first requested profile.
 List `--profile release` first to compare against your current Release build.
-The default flag-only sweep starts with O2. All trials build and pass their
-checks before the timed phase begins. Each round visits the eligible builds
+The default flag-only sweep starts with O2. The tool finishes all build attempts
+before the timed phase. Only passing trials enter that phase. Each round visits the eligible builds
 in separate processes. The second round reverses the order of the first.
 Every new pair rotates the starting position. A failure at any point discards
 all timing from that build. The JSON records `round_order` using trial indices.
@@ -205,10 +217,13 @@ No profile is installed or applied globally.
 Keep the independent baseline, fixtures and tests fixed when trying a new
 implementation. Replace the two functions, their module declarations, and
 `src/workload.cppm` for a new API. This adapter defines the owned test input,
-expected result, parser and callable pair. The runner needs an equality-
-comparable, default-constructible result that can be stored in a vector.
-Use a different harness for mutating state, callbacks, multithreaded work or
-large outputs that would distort the cost. Update CMake and the two symbol
+expected result, parser and callable pair. Each side returns a default-constructible,
+assignable value that can be stored in a vector and compared to the same independent expected result.
+The value types can differ. The harness gives each side its own buffer so
+one implementation never pays for destroying the other's result. Include
+allocation and assignment in your interpretation if they occur inside
+the kernel or its return path. Use a different harness for mutating state,
+callbacks, multithreaded work or large outputs that would distort the cost. Update CMake and the two symbol
 selectors under `[benchmark]` in `cppe.toml`. Check each timed function in
 the disassembly. Keep the anchor and address checks intact.
 

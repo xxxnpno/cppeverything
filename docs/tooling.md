@@ -23,12 +23,20 @@ isolated profile or source variants. The [assembly guide](../skills/cpp26/refere
 covers symbol selection, instruction checks, GCC diagnostics and llvm-mca.
 See [the assembly study](assembly-study.md) for a reproducible example.
 
+In a [sweep](../skills/cpp26/references/assembly.md#read-a-sweep), trial 0
+uses the original source with the first profile. Choose `--profile release`
+first to compare against your Release settings. Match each numbered build
+in the terminal and HTML report to the same zero-based entry in the JSON
+`trials` array. Use the trial number to distinguish files with the same name.
+The default comparison uses four rounds and a 3% minimum time saving.
+Use `--rounds 1` for exploration without a recommendation.
+
 Use `--html NEW_FILE` on `asm inspect`, `asm bench`, `asm sweep`,
 `port check` or `port bench` to create a self-contained offline report.
-The assembly and port commands reserve new JSON and HTML filenames and
-refuse to overwrite previous reports. Use `--json` to pipe evidence instead.
-Inspect JSON before sharing. It can contain local paths, command arguments,
-diagnostics and previews of captured data.
+All commands that accept `--output` or `--html` require fresh, distinct
+filenames. Use `--json` to pipe evidence to another process. Inspect reports
+before sharing. Diagnostics can include local paths, and JSON can contain
+command arguments and previews of captured data.
 
 ## Behavioral ports and measurements
 
@@ -81,9 +89,9 @@ The same assets feed probing, generated tests and installed skill copies.
 ./build/native/bin/cppe doctor --cxx /path/to/g++ --require reflection --require contracts --output reports/compiler.json
 ```
 
-The default required profile is named modules, expected and print; import std is
-an unavoidable prerequisite. Full doctor explores the 22-recipe catalog; optional
-failures remain visible. Use `features` or command help for current identifiers.
+The default required profile covers named modules, expected and print.
+It requires `import std`. A full `doctor` probes all 23 recipes in the catalog
+and reports optional failures. Use `features` to list the current identifiers.
 Repeat `--require` to make a feature fatal. `--required-only` restricts probing to
 baseline/requested facilities. Required flags are combined so that sample profile
 matches the flags project verification will use.
@@ -109,10 +117,10 @@ A candidate failing a required capability cannot be recommended. Missing compile
 paths are recorded and do not prevent evaluating the other candidates. The result
 is a capability recommendation for these samples, not a performance benchmark.
 
-Exit codes: `0` means the requested check passed, `1` means a policy/profile/build
-check failed, `2` means invocation/configuration/environment failure. `--json`
-prints JSON for normal check results; invocation errors go to stderr. `--output`
-saves reports for doctor, compare and lint.
+Exit code `0` indicates success, `1` a failed check or no match, and `2` an
+invocation, configuration or environment failure. `--json` prints JSON for
+normal check results. Invocation errors go to stderr. Use `--output NEW_FILE`
+to save the report from `features`, `doctor`, `compare`, `lint` or `verify`.
 
 ## Policy configuration
 

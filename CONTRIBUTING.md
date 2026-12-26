@@ -19,6 +19,18 @@ Use `--llvm-mca /path/to/llvm-mca` to exercise the optional scheduling
 model. Timing is local evidence. CI checks behavior and emitted instructions
 on the pinned profile without gating on execution speed.
 
+For a local tokenizer comparison, use a checkout with the v0.6.0 source
+revision in its history and fresh report paths.
+
+```sh
+python tests/benchmark_lexer.py --output reports/lexer.json --html reports/lexer.html
+```
+
+The script adapts the generated lab with the old and current tokenizer bodies.
+A byte regex independently checks each token's offset and length in 512 cases.
+The timed calls include result allocation and assignment. Use
+`tests/benchmark_lint.py` to measure the full command, including startup and I/O.
+
 For grader changes run `python tests/integration_evaluations.py` and use
 `--sanitize` on supported Linux. Every semantic mutant must build before being
 rejected; subtraction overflow must be diagnosed by the instrumented oracle.

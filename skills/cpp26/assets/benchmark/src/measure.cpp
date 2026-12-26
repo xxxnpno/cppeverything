@@ -20,7 +20,7 @@ auto number(std::string_view text) -> std::optional<int> {
     return value;
 }
 
-auto measure(auto function, const workload::sample& test, std::vector<workload::result>& results)
+auto measure(auto function, const workload::sample& test, auto& results)
     -> std::optional<duration> {
     const auto start = clock_type::now();
     for (auto& value : results) {
@@ -37,11 +37,14 @@ auto measure(auto function, const workload::sample& test, std::vector<workload::
 }
 
 auto pairs(const workload::sample& test, int count, std::string_view phase) -> bool {
-    std::vector<workload::result> results(test.calls);
+    // Keep ownership, destruction and reuse on the same side of each pair.
+    // The two representations need only compare equal to the independent oracle.
+    std::vector<decltype(workload::baseline(test.input))> old_results(test.calls);
+    std::vector<decltype(workload::candidate(test.input))> new_results(test.calls);
     for (int index = 0; index < count; ++index) {
         const auto first = index % 2 == 0;
-        const auto a = [&] { return measure(workload::baseline, test, results); };
-        const auto b = [&] { return measure(workload::candidate, test, results); };
+        const auto a = [&] { return measure(workload::baseline, test, old_results); };
+        const auto b = [&] { return measure(workload::candidate, test, new_results); };
         const auto left = first ? a() : b();
         const auto right = first ? b() : a();
         if (!left || !right) { return false; }

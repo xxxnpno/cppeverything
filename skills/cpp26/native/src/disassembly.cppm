@@ -160,6 +160,43 @@ export auto symbol_table(std::string_view text) -> Table {
     return result;
 }
 
+// GCC can put unlikely paths of one function in a separate ELF symbol.
+// Recognize only that partition convention. Other clones and overloads
+// remain distinct functions and require an unambiguous selection.
+auto cold_parent(std::string_view name) -> std::string_view {
+    const bool clone = name.ends_with(']');
+    if (clone) {
+        name.remove_suffix(1);
+    }
+    const std::string_view marker = clone ? " [clone .cold" : ".cold";
+    const auto position = name.rfind(marker);
+    if (position == name.npos || position == 0) {
+        return {};
+    }
+    const auto suffix = name.substr(position + marker.size());
+    if (!suffix.empty() && (!suffix.starts_with('.') || suffix.size() == 1 ||
+                            suffix.find_first_not_of("0123456789", 1) != suffix.npos)) {
+        return {};
+    }
+    return name.substr(0, position);
+}
+
+export auto cold_parts(const Table& table, const Symbol& entry) -> std::vector<Symbol> {
+    std::vector<Symbol> parts;
+    if (table.format == "elf64-x86-64" && cold_parent(entry.name).empty()) {
+        for (const auto& symbol : table.symbols) {
+            if (cold_parent(symbol.name) == entry.name) {
+                parts.push_back(symbol);
+            }
+        }
+        std::ranges::sort(parts, {}, &Symbol::name);
+        if (std::ranges::adjacent_find(parts, {}, &Symbol::name) != parts.end()) {
+            throw std::invalid_argument("Ambiguous cold partition for " + entry.name);
+        }
+    }
+    return parts;
+}
+
 export auto resolve_symbol(const Table& table, std::string_view query) -> Symbol {
     if (trim(query).empty()) {
         throw std::invalid_argument("Supply a nonempty symbol name");
@@ -170,6 +207,13 @@ export auto resolve_symbol(const Table& table, std::string_view query) -> Symbol
         std::size_t count{};
         for (const auto& symbol : table.symbols) {
             if (exact ? symbol.name == query : symbol.name.contains(query)) {
+                if (!exact && table.format == "elf64-x86-64") {
+                    const auto parent = cold_parent(symbol.name);
+                    if (parent.contains(query) &&
+                        std::ranges::contains(table.symbols, parent, &Symbol::name)) {
+                        continue;
+                    }
+                }
                 if (++count <= 8) {
                     names.push_back(symbol.name);
                 }
@@ -267,7 +311,7 @@ auto instruction(std::string_view line, std::uint64_t start, std::string& code) 
     return item;
 }
 
-export auto decode(std::string_view text, const Symbol& symbol) -> Json {
+export auto decode(std::string_view text, const Symbol& symbol, std::string* concatenated = nullptr) -> Json {
     std::optional<std::uint64_t> base;
     std::vector<Instruction> instructions;
     std::string code;
@@ -352,6 +396,9 @@ export auto decode(std::string_view text, const Symbol& symbol) -> Json {
     }
     for (const auto& [name, count] : counts) {
         histogram[name] = count;
+    }
+    if (concatenated) {
+        concatenated->append(code);
     }
     return {{"symbol", symbol.name},
             {"address", "0x" + hex(*base, 1)},

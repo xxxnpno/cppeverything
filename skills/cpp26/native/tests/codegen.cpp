@@ -72,6 +72,37 @@ auto symbols() -> void {
     }
 }
 
+auto partitions() -> void {
+    assembly::Table table{"elf64-x86-64", {{"total", 8}, {"total.cold", 3}, {"total.cold.2", 4}}};
+    const auto entry = assembly::resolve_symbol(table, "ota");
+    const auto parts = assembly::cold_parts(table, entry);
+    require(entry.name == "total" && parts.size() == 2 && parts.front().name == "total.cold",
+            "Keep cold paths with the entry symbol");
+    require(assembly::resolve_symbol(table, "total.cold").size == 3, "Address a fragment by exact name");
+    table.symbols.push_back({"other_total", 6});
+    rejects([&] { assembly::resolve_symbol(table, "otal"); }, "Other functions stay ambiguous");
+    table.symbols = {{"total(int)", 8}, {"total(int) [clone .cold]", 3}};
+    require(assembly::cold_parts(table, assembly::resolve_symbol(table, "total")).size() == 1,
+            "Recognize GCC's demangled partition");
+    table.symbols.push_back({"total(int) [clone .constprop.0]", 8});
+    rejects([&] { assembly::resolve_symbol(table, "total"); }, "Other clones are separate candidates");
+    std::string bytes;
+    auto code = assembly::decode(body, entry, &bytes);
+    const auto cold =
+        assembly::decode("00000000 <total.cold>:\n 0: ff d0 call rax\n 2: c3 ret\n", parts.front(), &bytes);
+    assembly::include_cold_parts(code, Json::array({cold}), bytes);
+    require(code.at("metrics").at("bytes") == Json(11) && code.at("metrics").at("instructions") == Json(6) &&
+                code.at("entry_metrics").at("bytes") == Json(8) &&
+                code.at("code_sha256") == Json(cppe::sha256(bytes)) &&
+                code.at("entry_code_sha256") != code.at("code_sha256") && assembly::listing(code).size() == 6,
+            "Aggregate code bytes and instructions across physical ranges");
+    const auto checks = assembly::check_code(code, {{}, {"call"}, {"ret,call", "call,ret"}, {{"bytes", 8}}});
+    require(!checks[0].at("ok").get<bool>() && !checks[1].at("ok").get<bool>() &&
+                checks[2].at("ok").get<bool>() && checks[2].at("cold_hits").size() == 1 &&
+                !checks[3].at("ok").get<bool>(),
+            "No guard bypass or false adjacency at fragment boundaries");
+}
+
 auto instructions() -> void {
     const assembly::Symbol total{"total", 8};
     const auto code = assembly::decode(body, total);
@@ -295,6 +326,7 @@ auto timings() -> void {
 auto main() -> int {
     try {
         symbols();
+        partitions();
         instructions();
         timings();
         flags();
