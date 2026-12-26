@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.7.0 — 2026-12-26
+
+- Compare source and compiler variants over balanced rounds. Recommend a
+  change only when it clears the requested margin in each round, across all
+  samples and in both call orders. Retain all timings and explain each choice.
+- Check the linked definition using GNU ld and GNU ar. Block stale builds,
+  inactive contract tests, unintended compiler flags and unused candidate
+  objects before publishing benchmark results.
+- Include GCC cold fragments and reachable local labels in assembly checks.
+  Detect width-specific calls and reject ambiguous paths in loop models.
+- Use the native sweep to tune token storage and byte classification in the
+  C++ linter. Add reproducible kernel and whole-tool benchmarks. Improve
+  handling of continued lines, raw strings, templates and module imports.
+- Protect explicit output files and record ownership of build reports.
+  **Upgrade** with a fresh `--build-dir` if an older tree has an untracked
+  `ctest.xml`. Verification leaves those results intact.
+
 ## 0.6.0 — 2026-12-25
 
 - Implement every CLI command in C++26 named modules. Keep a forwarding

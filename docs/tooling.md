@@ -28,8 +28,10 @@ uses the original source with the first profile. Choose `--profile release`
 first to compare against your Release settings. Match each numbered build
 in the terminal and HTML report to the same zero-based entry in the JSON
 `trials` array. Use the trial number to distinguish files with the same name.
-The default comparison uses four rounds and a 3% minimum time saving.
-Use `--rounds 1` for exploration without a recommendation.
+The default comparison uses four rounds and a 3% minimum time saving across
+all samples, in every round and in both order medians. A sweep requires GNU
+ld and, for static libraries, GNU ar. Use `--rounds 1` for exploration without
+a recommendation.
 
 Use `--html NEW_FILE` on `asm inspect`, `asm bench`, `asm sweep`,
 `port check` or `port bench` to create a self-contained offline report.
@@ -181,7 +183,9 @@ It writes evidence under `build/debug`, `build/release` or `build/debug-sanitize
 `--json` returns a single machine-readable result; `--output` saves another copy.
 `verification.json` records passed/failed/skipped stages and all executed process
 steps. `ctest.xml` is the CTest JUnit artifact. Failed stages never turn later
-skipped checks into passes.
+skipped checks into passes. The CLI tracks its build reports by digest and
+refuses to overwrite unrecognized outputs. Use a fresh `--build-dir` if a
+previous release left untracked CTest output in the directory.
 
 Changed compiler/flag/fingerprinted-artifact profiles require a fresh `--build-dir`.
 Feature flags are applied consistently through CMake. For experiments changing
