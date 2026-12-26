@@ -119,7 +119,13 @@ startup, file I/O and pipe capture. They reflect all changes to the CLI,
 including the scanner and file reader. A single helper's instruction count
 cannot explain the whole change.
 
-## Repeat the experiment
+## Repeat the experiment with the current checkout
+
+The tables record an earlier comparison. The commands below measure your
+current checkout against the old baseline. For the historical candidate,
+run them in a checkout of `e4afab8`. Starting with 0.7.0, instruction totals
+also include matching GCC cold fragments. See the [tokenizer study](tokenizer-study.md)
+for the newer comparison.
 
 Build the [native CLI](../README.md#native-tools) from a full clone. Use a
 fresh directory for each report set. The commands below use a POSIX shell.

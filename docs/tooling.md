@@ -21,7 +21,9 @@ For an executable experiment, `asm example` creates a checked workload,
 `asm bench` builds and compares both implementations and `asm sweep` runs
 isolated profile or source variants. The [assembly guide](../skills/cpp26/references/assembly.md)
 covers symbol selection, instruction checks, GCC diagnostics and llvm-mca.
-See [the assembly study](assembly-study.md) for a reproducible example.
+See the [tokenizer study](tokenizer-study.md) to compare a kernel with the
+complete command or the [assembly study](assembly-study.md) for a checked
+sum with an overflow guard.
 
 In a [sweep](../skills/cpp26/references/assembly.md#read-a-sweep), trial 0
 uses the original source with the first profile. Choose `--profile release`
@@ -142,9 +144,21 @@ allow_preprocessor = []
 
 Scan roots must exist within the selected project. Without configuration, lint
 scans C++ source/header extensions recursively, excluding `.git`, `.venv`,
-`__pycache__`, `gcm.cache`, `build`, `vendor` and `third_party` directories. No
-source files is a failure, not an empty success. Paths resolving outside the
-project are not scanned.
+`__pycache__`, `gcm.cache`, `build`, `vendor` and `third_party` directories.
+An empty scan fails. Overlapping roots count each lexical file path once.
+Traversal skips directory symlinks and Windows junctions. A file symlink
+can point to another file inside the project. Its name as seen in the tree
+determines diagnostic paths and boundary patterns. The scanner skips external
+file targets and rejects external scan roots or a redirected external
+`cppe.toml`.
+
+The scanner checks the open stream through the C++26
+[`native_handle()` interface](https://eel.is/c++draft/ifstream.members).
+Windows uses the [normalized final path](https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-getfinalpathnamebyhandlew)
+of the handle. Linux checks [the descriptor link](https://man7.org/linux/man-pages/man5/proc_pid_fd.5.html)
+and falls back to canonical paths when that information is unavailable.
+These checks assume a trusted local project. Builds still run the project's
+CMake and test commands.
 
 Explicit `allow_preprocessor` relative globs permit directives and project headers
 only for those boundary files. Example: `src/platform/*`. The matched files are
@@ -187,6 +201,17 @@ steps. `ctest.xml` is the CTest JUnit artifact. Failed stages never turn later
 skipped checks into passes. The CLI tracks its build reports by digest and
 refuses to overwrite unrecognized outputs. Use a fresh `--build-dir` if a
 previous release left untracked CTest output in the directory.
+
+Persistent builds record an incomplete verification before compiling and
+track pending report changes for recovery. On Windows, a reader can briefly
+[block a rename](https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-createfilew).
+The CLI rechecks both files between attempts, with up to 2.63 seconds of
+retry delays. Persistent conflicts stop publication. The diagnostic includes
+the operation, attempt count, accumulated delay and system error code.
+
+Sweep trials and graders run in new private build directories. They write each
+compiler and test record once and save the complete verification at the end.
+The returned JSON retains the verification evidence after cleanup.
 
 Changed compiler/flag/fingerprinted-artifact profiles require a fresh `--build-dir`.
 Feature flags are applied consistently through CMake. For experiments changing

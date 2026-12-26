@@ -24,12 +24,16 @@ revision in its history and fresh report paths.
 
 ```sh
 python tests/benchmark_lexer.py --output reports/lexer.json --html reports/lexer.html
+python tests/benchmark_lexer.py --reserve-sweep --runs 16 --output reports/capacity.json --html reports/capacity.html
 ```
 
 The script adapts the generated lab with the old and current tokenizer bodies.
 A byte regex independently checks each token's offset and length in 512 cases.
-The timed calls include result allocation and assignment. Use
-`tests/benchmark_lint.py` to measure the full command, including startup and I/O.
+The timed calls include result allocation and assignment. The optional sweep
+compares five initial vector capacities with the current lexer in six rounds.
+Use `tests/benchmark_lint.py` to measure the full command, including startup
+and I/O. See the [tokenizer study](docs/tokenizer-study.md) for reproduction
+steps and both sets of measurements.
 
 For grader changes run `python tests/integration_evaluations.py` and use
 `--sanitize` on supported Linux. Every semantic mutant must build before being

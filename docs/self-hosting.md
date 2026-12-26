@@ -25,8 +25,9 @@ python tests/integration_self_hosting.py --cli build/self/bin/cppe
 ```
 
 On Windows include `.exe` in the inspected filename. The
-[assembly study](assembly-study.md) compares the original and revised scanner
-with `asm inspect` and uses `port bench` to measure the actual binaries.
+[tokenizer study](tokenizer-study.md) compares linked scanner code with
+`asm inspect`, measures alternative vector capacities with `asm sweep`
+and times the actual executables with `port bench`.
 The CLI supplies the checks and measurements. The agent edits source and
 reviews the result. There is no unattended source-rewriting hook.
 
