@@ -1,5 +1,6 @@
 """Run a copied plugin's kernel workflow on real x86-64 artifacts. No speed gate."""
 import argparse
+import hashlib
 import json
 import math
 import os
@@ -132,6 +133,7 @@ def exercise(root: Path, args, evidence: dict) -> None:
     html = root / "comparison.html"
     report = run("release", *benchmark, "--html", html)
     require(report["bindings"]["verified"], "Unverified symbol binding")
+    require(not report["verification"]["clean_first"], "Fresh benchmark unnecessarily cleaned")
     page = html.read_text(encoding="utf-8")
     require("Content-Security-Policy" in page and "Paired samples" in page and "<script" not in page
             and str(project) not in page and project.as_posix() not in page, "Unexpected HTML report contents")
@@ -192,10 +194,34 @@ def exercise(root: Path, args, evidence: dict) -> None:
     source = project / "src/total.cpp"
     saved = source.read_bytes()
     stamp = source.stat()
+
+    # Build just the alternate library, then restore the original checkout.
+    # A timestamp-only incremental build would relink the wrong implementation.
+    artifacts = guard["verification"]["artifacts"]
+    log = build / ".ninja_log"
+    require(hashlib.sha256(log.read_bytes()).hexdigest() == artifacts["ninja_log_sha256"],
+            "The verified build omitted its Ninja log")
+    try:
+        source.write_bytes((project / "variants/group4.cpp").read_bytes())
+        subprocess.run(["cmake", "--build", build, "--target", "hotpath_core", "--parallel", "2"],
+                       check=True, timeout=300)
+    finally:
+        source.write_bytes(saved)
+        os.utime(source, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
+    require(hashlib.sha256(log.read_bytes()).hexdigest() != artifacts["ninja_log_sha256"]
+            and hashlib.sha256(binary.read_bytes()).hexdigest() == artifacts["benchmark_sha256"]
+            and hashlib.sha256((build / "compile_commands.json").read_bytes()).hexdigest()
+            == artifacts["compile_commands_sha256"], "Expected an isolated library rebuild")
+    partial = run("partial_recovery", *benchmark)
+    require(partial["verification"]["clean_first"] and partial["assembly"]["candidate"]["code_sha256"]
+            == good["candidate"]["code_sha256"], "Reused an unverified library from a partial build")
+
     require(saved.count(b"return result;") == 1, "Stale-build mutation no longer applies")
     try:
         source.write_bytes(saved.replace(b"return result;", b"return INTENTIONAL_UNDEFINED_IDENTIFIER;"))
         os.utime(source, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
+        # CMake regenerates this file without invalidating the old objects or Ninja log.
+        (build / "build.ninja").unlink()
         stale = run("stale_source", *benchmark, expected=1)
         require(stale["verification"]["clean_first"] and "failed at build" in stale["error"]
                 and not stale["benchmarks"] and "execution" not in stale, "Timed a stale binary")

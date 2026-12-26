@@ -129,6 +129,36 @@ auto command_words(std::string_view command, bool win32) -> Strings {
     return words;
 }
 
+// GCC records the spelling supplied by CMake. Normalize the driver aliases
+// relevant to timing before interpreting the last effective option.
+auto gcc_switch(const std::string& word) -> std::string {
+    constexpr std::string_view optimize = "--optimize=", machine = "--machine=";
+    if (word == "-O" || word == "--optimize") {
+        return "-O1";
+    }
+    if (word.starts_with(optimize)) {
+        return "-O" + word.substr(optimize.size());
+    }
+    if (word.starts_with(machine) || word.starts_with("--machine-")) {
+        return "-m" + word.substr(machine.size());
+    }
+    if (word == "--profile") {
+        return "-p";
+    }
+    if (word == "--coverage") {
+        return "-coverage";
+    }
+    if (word.starts_with("--")) {
+        const auto name = std::string_view(word).substr(2);
+        if (name == "lto" || name.starts_with("lto=") || name == "no-lto" || name == "unroll-loops" ||
+            name == "no-unroll-loops" || name.starts_with("sanitize") || name.starts_with("profile-") ||
+            name.starts_with("instrument-functions") || name.ends_with("-coverage")) {
+            return "-f" + word.substr(2);
+        }
+    }
+    return word;
+}
+
 auto build_flags(const Json& row) -> Strings {
     const auto words = row.contains("arguments")
                            ? row.at("arguments").get<Strings>()
@@ -138,16 +168,24 @@ auto build_flags(const Json& row) -> Strings {
     }
     Strings flags;
     bool operand{};
-    for (const auto& word : words | std::views::drop(1)) {
+    for (std::size_t index = 1; index < words.size(); ++index) {
+        const auto& word = words[index];
         if (word.starts_with('@')) {
             throw std::invalid_argument("Cannot verify flags hidden in a compiler response file");
         }
         if (!operand && word.starts_with('-')) {
+            if (word == "--machine") {
+                if (++index == words.size() || words[index].starts_with('@')) {
+                    throw std::invalid_argument("Missing explicit --machine compiler argument");
+                }
+                flags.push_back("-m" + words[index]);
+                continue;
+            }
             constexpr std::string_view takes_value[]{"-o",      "-x",       "-D",       "-U",       "-I",
                                                      "-iquote", "-isystem", "-include", "-imacros", "-MT",
                                                      "-MF",     "-MQ",      "-isysroot"};
             operand = std::ranges::contains(takes_value, std::string_view(word));
-            flags.push_back(word);
+            flags.push_back(gcc_switch(word));
         } else {
             operand = false;
         }
@@ -192,8 +230,9 @@ auto validate_commands(const Json& commands, const Options& options, const fs::p
             }
             if (flag.starts_with("-fsanitize=") || flag.starts_with("-fsanitize-coverage=") ||
                 flag == "-pg" || flag == "-p" || flag.starts_with("-fprofile-generate") ||
-                flag == "--coverage" || flag == "-fprofile-arcs" || flag == "-finstrument-functions" ||
-                flag == "-finstrument-functions-once") {
+                flag == "-coverage" || flag == "-fprofile-arcs" || flag == "-fprofile-values" ||
+                flag == "-fcondition-coverage" || flag == "-fpath-coverage" || flag == "-ftest-coverage" ||
+                flag == "-finstrument-functions" || flag == "-finstrument-functions-once") {
                 throw std::invalid_argument("Timing requires an uninstrumented Release build");
             }
         }

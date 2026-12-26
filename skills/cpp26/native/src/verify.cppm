@@ -11,7 +11,10 @@ namespace cppe {
 // verification also describes the current sources and measured artifacts.
 auto benchmark_files(const fs::path& build) -> Json {
     const auto binary = build / (windows() ? "cppe_bench.exe" : "cppe_bench");
+    // A partial build can replace objects or an archive without relinking the
+    // benchmark. Compare the last post-build log at entry, before reconfigure.
     return {{"benchmark_sha256", file_hash(binary)},
+            {"ninja_log_sha256", file_hash(build / ".ninja_log")},
             {"compile_commands_sha256", file_hash(build / "compile_commands.json")}};
 }
 
@@ -164,8 +167,11 @@ auto verify(const Context& context, const fs::path& directory, std::string_view 
     }
     write_json(profile_path, profile);
     stage("build-profile", true, profile);
-    const bool clean = fs::exists(build / "build.ninja") &&
-                       !reusable_build(build, digest, benchmark_inputs != nullptr);
+    // CMake can regenerate build.ninja while reusing the old log and objects.
+    // A missing generator file alone does not establish a fresh build tree.
+    const bool existing = fs::exists(build / "build.ninja") || fs::exists(build / ".ninja_log") ||
+                          fs::exists(build / "CMakeFiles") || fs::exists(build / "CMakeCache.txt");
+    const bool clean = existing && !reusable_build(build, digest, benchmark_inputs != nullptr);
     report["clean_first"] = clean;
     // Leave an unsuccessful record even if this process stops partway through a build.
     write_json(build / "verification.json", report);

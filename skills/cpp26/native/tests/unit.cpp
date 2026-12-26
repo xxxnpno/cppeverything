@@ -4,6 +4,7 @@ import cppe.lint;
 import cppe.process;
 import cppe.probes;
 import cppe.verify;
+import cppe.benchmark;
 
 namespace {
 auto require(bool condition, std::string_view message) -> void {
@@ -158,6 +159,37 @@ auto data_tests() -> void {
     }
     require(cppe::utf8_decode("\xffλ", true) == U"\ufffdλ", "Invalid byte replacement preserves next scalar");
 }
+auto benchmark_flag_tests() -> void {
+    using cppe::Json;
+    cppe::TemporaryDirectory project("cppe-flags-");
+    cppe::write_bytes(project.path() / "src/measure.cpp", "");
+    const auto validate = [&](const std::string& flags, cppe::Strings requested = {}) {
+        const auto row = Json{{"directory", cppe::path_text(project.path())},
+                              {"file", "src/measure.cpp"},
+                              {"command", "g++ -O3 " + flags + " -c src/measure.cpp"}};
+        cppe::bench::Options options;
+        options.profile_flags = std::move(requested);
+        cppe::bench::validate_commands(Json::array({row}), options, project.path());
+    };
+    validate("--optimize=0 -O2 --lto --no-lto", {"-O2"});
+    validate("--optimize=2 --optimize=3 --unroll-loops", {"-O3", "-funroll-loops"});
+    validate("--machine-arch=native --machine=tune=native", {"-O3", "-march=native", "-mtune=native"});
+    for (const auto option : {"\"--optimize=0\"", "--lto", "--lto=auto", "--profile", "--coverage",
+                              "-coverage", "--profile-generate", "--profile-arcs", "--condition-coverage",
+                              "--path-coverage", "--instrument-functions", "--sanitize=address"}) {
+        rejects([&] { validate(option); }, "GCC alias conceals disabled optimization or instrumentation");
+    }
+    rejects([&] { validate("--optimize", {"-O3"}); }, "Bare --optimize overrides -O3");
+    rejects([&] { validate("-funroll-loops --no-unroll-loops", {"-O3", "-funroll-loops"}); },
+            "Long option cancels the requested unroll profile");
+    rejects(
+        [&] {
+            validate("-march=native -mtune=native --machine arch=x86-64",
+                     {"-O3", "-march=native", "-mtune=native"});
+        },
+        "Long option cancels the requested architecture");
+}
+
 auto process_tests(const std::string& python, const std::string& fixture) -> void {
     using cppe::observe;
     const auto cwd = std::filesystem::current_path();
@@ -208,6 +240,7 @@ auto main(int argc, char* argv[]) -> int {
     try {
         const auto arguments = cppe::native_arguments(argc, argv);
         data_tests();
+        benchmark_flag_tests();
         if (arguments.size() == 3) {
             process_tests(arguments[1], arguments[2]);
         }
