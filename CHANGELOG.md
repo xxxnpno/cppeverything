@@ -6,6 +6,8 @@
   linker map or CMake input changes inside a scan root, even if its timestamp
   stays the same. Keep generated files under the selected build directory
   out of verification. The C++ policy still applies only to C++ inputs.
+- Reject build directories that would hide a configured scan root or
+  write generated files into a benchmark's input folders.
 - Test the generated native library against a same-size, same-timestamp
   change in the C consumer. Require the named test to fail and the restored
   version to pass.

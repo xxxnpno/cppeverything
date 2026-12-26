@@ -86,6 +86,20 @@ auto verify(const Context& context, const fs::path& directory, std::string_view 
         throw std::invalid_argument("Build type must be Debug or Release");
     }
     const auto build = build_folder(root, build_type, sanitize, build_directory);
+    if (benchmark_inputs) {
+        // A benchmark snapshots every file in these directories. Writing
+        // even one generated file there would invalidate that snapshot.
+        auto parent = build;
+        while (parent.has_relative_path() && !fs::exists(parent)) {
+            parent = parent.parent_path();
+        }
+        for (const auto name : {"src", "tests"}) {
+            if (SourceTree(root / name).contains(parent)) {
+                throw std::invalid_argument("Choose a build directory outside the benchmark inputs: " +
+                                            path_text(root / name));
+            }
+        }
+    }
     BuildReports files(root, build, scratch);
     Json report{{"schema_version", 1},
                 {"kind", "verification"},

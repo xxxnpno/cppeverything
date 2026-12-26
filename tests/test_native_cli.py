@@ -119,6 +119,17 @@ class NativeCLI(unittest.TestCase):
             self.assertIn(b"self-contained benchmark input", result.stderr)
         self.assertFalse((project / "build").exists())
 
+    def test_benchmark_rejects_build_directories_inside_inputs(self):
+        project = self.root / "project"
+        self.raw("asm", "example", project, status=0)
+        for build in (project / "src/out", project / "tests/out"):
+            with self.subTest(build=build):
+                result = self.raw("asm", "bench", project, "--build-dir", build,
+                                  "--cxx", "unused-compiler", status=2)
+                self.assertIn(b"build directory", result.stderr.lower())
+                self.assertIn(b"benchmark", result.stderr.lower())
+                self.assertFalse(build.exists())
+
     def test_lint_rejects_external_configuration_link(self):
         project = self.root / "project"
         project.mkdir()
@@ -200,6 +211,25 @@ class NativeCLI(unittest.TestCase):
         fresh = self.root / "reports" / "new.json"
         output = self.raw("features", "checked_add", "--output", fresh, "--json", status=0)
         self.assertEqual(json.loads(output.stdout), json.loads(fresh.read_bytes()))
+
+    def test_verify_rejects_build_directories_covering_scan_roots(self):
+        project = self.root / "project"
+        source = project / "src/core"
+        source.mkdir(parents=True)
+        (project / "tests").mkdir()
+        (project / "cppe.toml").write_text('[scan]\nroots = ["src/core", "tests"]\n', encoding="utf-8")
+        (source / "blocked.cpp").write_text("#define BLOCKED 1\n", encoding="utf-8")
+        (project / "tests/ok.cpp").write_text("import std;\n", encoding="utf-8")
+        lint = json.loads(self.raw("lint", project, "--strict", "--json", status=1).stdout)
+        self.assertEqual(lint["files_scanned"], 2)
+        self.assertEqual([finding["path"] for finding in lint["findings"]], ["src/core/blocked.cpp"])
+        for build in (source, source.parent, project):
+            with self.subTest(build=build):
+                result = self.raw("verify", project, "--build-dir", build,
+                                  "--cxx", "unused-compiler", status=2)
+                self.assertIn(b"build directory", result.stderr.lower())
+                self.assertIn(b"scan root", result.stderr.lower())
+                self.assertFalse((build / "verification.json").exists())
 
     def test_verify_hashes_build_inputs_without_linting_them_or_its_output(self):
         project = self.root / "project"

@@ -68,7 +68,11 @@ profile reuse rather than quietly consuming old CMIs.
 configuration. Within scan roots it also hashes `.c`, `.def`, `.map`, `.cmake`
 and `CMakeLists.txt` files. It tracks `cmake/native.cmake` even outside those
 roots. These additional inputs bypass C++ policy checks. The scan excludes
-the selected build directory, including a custom `--build-dir`.
+the selected build directory, including a custom `--build-dir`. Use a
+dedicated output directory. Verification rejects a directory that equals
+or contains any configured scan root. A nested output such as `src/out`
+is valid for ordinary verification. Keep benchmark builds outside both
+`src` and `tests` because the benchmark checks every file there.
 
 A changed input, missing record or interrupted build triggers a clean rebuild
 in a reusable Ninja tree. Check the report's `clean_first` and `inputs_sha256`

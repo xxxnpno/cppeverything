@@ -462,23 +462,35 @@ auto lint(const fs::path& directory, Json* fingerprints = nullptr, const fs::pat
     // bytes in the same deterministic snapshot without applying C++ policy.
     enum class Input { cpp, build_only };
     std::map<fs::path, Input> files;
-    const bool nested_build =
-        build && within_resolved(*build, root) && !within_resolved(root, *build) && fs::is_directory(*build);
-    const auto generated = [&](const fs::path& path) {
-        // Windows also supports case-sensitive directories. A lexical match
-        // must agree with the physical path before we prune that subtree.
-        return nested_build && within_resolved(path, *build) && (!windows() || within(path, *build));
-    };
+    fs::path output;
+    if (build && fs::is_directory(*build)) {
+        output = physical_location(*build);
+    }
     for (const auto& value : roots.as_array()) {
         const auto folder = resolved(root / path_from(value.get<std::string>()));
         if (!within_resolved(folder, root) || !fs::is_directory(folder) || !tree.contains(folder)) {
             throw std::invalid_argument("Scan directory must exist inside the project: " +
                                         value.get<std::string>());
         }
-        // Check the configured prefix once. Prune ignored directory names
-        // during descent instead of rechecking every ancestor for each file.
-        if (generated(folder) ||
-            std::ranges::any_of(folder.lexically_relative(root), [&](const auto& component) {
+        // Compare physical paths once per root, including aliases and
+        // case-sensitive siblings. Only prune a strict descendant.
+        fs::path generated;
+        if (!output.empty()) {
+            const auto source = physical_location(folder);
+            auto [input, next] = std::ranges::mismatch(source, output);
+            if (next == output.end()) {
+                throw std::invalid_argument("Build directory would hide a scan root: " + path_text(folder));
+            }
+            if (input == source.end()) {
+                // lexically_relative can return an empty path for a device
+                // path on Windows. Append only the unmatched components.
+                generated = folder;
+                for (; next != output.end(); ++next) {
+                    generated /= *next;
+                }
+            }
+        }
+        if (std::ranges::any_of(folder.lexically_relative(root), [&](const auto& component) {
                 return ignored.contains(path_text(component));
             })) {
             continue;
@@ -492,7 +504,7 @@ auto lint(const fs::path& directory, Json* fingerprints = nullptr, const fs::pat
             }
             const auto kind = entry_kind(file);
             if (kind == EntryKind::directory) {
-                if (generated(file.path())) {
+                if (file.path() == generated) {
                     iterator.disable_recursion_pending();
                 }
                 continue;

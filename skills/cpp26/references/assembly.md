@@ -138,7 +138,9 @@ with different overflow semantics fails the task.
 
 `asm bench` runs Release verification and inspects both functions in the
 linked `cppe_bench` executable. Use `--cxx` and a fresh `--build-dir` for a
-different compiler. The harness checks every case before timing.
+different compiler. Keep the build directory outside `src/` and `tests/`.
+The benchmark checks every file there for changes during the run.
+The harness checks every case before timing.
 Timing requires one executed, passing `kernel_contract` test and no skipped or
 disabled tests. The CLI checks the lab files, executable and compilation
 database against the verified build. Replacing a source with an older timestamp
