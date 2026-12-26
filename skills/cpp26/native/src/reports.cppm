@@ -51,6 +51,12 @@ class BuildReports {
                                     path_text(path) + ". Choose a fresh --build-dir.");
     }
 
+    static auto require_unchanged(const fs::path& path, std::string_view digest) -> void {
+        if (!single_file(path) || file_hash(path) != digest) {
+            conflict(path);
+        }
+    }
+
     static auto compatible_legacy(const Json& previous, std::string_view name, std::string_view contents)
         -> bool {
         // Older reports have no sidecar hashes. Require the previous proof
@@ -76,9 +82,7 @@ class BuildReports {
         const auto saved = expected_.find(name);
         const auto digest = sha256(bytes);
         if (saved != expected_.end()) {
-            if (!single_file(path) || file_hash(path) != saved->second) {
-                conflict(path);
-            }
+            require_unchanged(path, saved->second);
             if (saved->second == digest) {
                 return;
             }
@@ -92,6 +96,24 @@ class BuildReports {
             fs::create_hard_link(temp, path, error);
         } else {
             fs::rename(temp, path, error);
+            // A Windows reader may briefly deny delete sharing. Limit the wait
+            // to 630 ms and revalidate both files after every pause.
+            try {
+                for (auto delay = 10; error && windows() && delay <= 320; delay *= 2) {
+                    if (error != std::errc::permission_denied &&
+                        error != std::errc::device_or_resource_busy) {
+                        break;
+                    }
+                    std::this_thread::sleep_for(std::chrono::milliseconds{delay});
+                    require_unchanged(path, saved->second);
+                    require_unchanged(temp, digest);
+                    fs::rename(temp, path, error);
+                }
+            } catch (...) {
+                std::error_code ignored;
+                fs::remove(temp, ignored);
+                throw;
+            }
         }
         if (error || saved == expected_.end()) {
             std::error_code ignored;

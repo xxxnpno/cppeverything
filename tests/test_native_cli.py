@@ -8,6 +8,7 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 
 from native_cli import CLI, SKILL, command, invoke, requires_native
@@ -242,6 +243,49 @@ class NativeCLI(unittest.TestCase):
             report.symlink_to(copy)
             self.raw("verify", first, "--build-dir", build, status=2)
             self.assertEqual(copy.read_bytes(), before)
+
+    @unittest.skipUnless(os.name == "nt", "Windows delete sharing")
+    def test_build_report_sharing_retry_preserves_concurrent_edits(self):
+        project, build = self.root / "work", self.root / "tree"
+        project.mkdir()
+        source = project / "oops.cpp"
+        source.write_text("#error blocked\n", encoding="utf-8")
+        args = ["verify", project, "--build-dir", build, "--json"]
+        self.raw(*args, status=1)
+        report = build / "verification.json"
+        for case in ("brief", "persistent", "edited"):
+            with self.subTest(case=case):
+                source.write_text(f"// {case}\n#define BAD 1\n", encoding="utf-8")
+                before = report.read_bytes()
+                # The open handle permits reads and writes but blocks replacement.
+                with report.open("r+b") as held, subprocess.Popen(
+                    command(*args), cwd=self.root, stdout=subprocess.PIPE, stderr=subprocess.PIPE
+                ) as child:
+                    deadline = time.monotonic() + 10
+                    while not list(build.glob("verification.json.*.tmp")) and child.poll() is None:
+                        if time.monotonic() > deadline:
+                            child.kill()
+                            self.fail("Report replacement never started")
+                        time.sleep(0.002)
+                    if case == "edited":
+                        held.write(b"user changes")
+                        held.truncate()
+                    if case != "persistent":
+                        held.close()
+                    out, err = child.communicate(timeout=10)
+                self.assertEqual(list(build.glob("*.tmp")), [])
+                if case == "brief":
+                    self.assertEqual(child.returncode, 1, err)
+                    self.assertNotEqual(report.read_bytes(), before)
+                    self.assertEqual(json.loads(out), json.loads(report.read_bytes()))
+                else:
+                    self.assertEqual(child.returncode, 2, err)
+                    if case == "edited":
+                        self.assertIn(b"Refusing to overwrite", err)
+                        self.assertEqual(report.read_bytes(), b"user changes")
+                    else:
+                        self.assertIn(b"Cannot update build report", err)
+                        self.assertEqual(report.read_bytes(), before)
 
     def test_build_report_retry_with_trailing_separator(self):
         project, build = self.root / "work", self.root / "tree"
