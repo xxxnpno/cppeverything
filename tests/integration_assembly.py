@@ -136,6 +136,36 @@ def exercise(root: Path, args, evidence: dict) -> None:
     require(guard["verification"]["ok"] and not guard["assembly"]["checks"][0]["ok"]
             and not guard["benchmarks"] and "execution" not in guard, "Rejected code was timed")
     require("Timing withheld" in (root / "guard.html").read_text(encoding="utf-8"), "Missing guard diagnostic")
+    require(not guard["verification"]["clean_first"], "Unchanged benchmark unnecessarily rebuilt")
+
+    # A content change can be invisible to Ninja when a checkout preserves timestamps.
+    source = project / "src/total.cpp"
+    saved = source.read_bytes()
+    stamp = source.stat()
+    require(saved.count(b"return result;") == 1, "Stale-build mutation no longer applies")
+    try:
+        source.write_bytes(saved.replace(b"return result;", b"return INTENTIONAL_UNDEFINED_IDENTIFIER;"))
+        os.utime(source, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
+        stale = run("stale_source", *benchmark, expected=1)
+        require(stale["verification"]["clean_first"] and "failed at build" in stale["error"]
+                and not stale["benchmarks"] and "execution" not in stale, "Timed a stale binary")
+    finally:
+        source.write_bytes(saved)
+        os.utime(source, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
+    recovery = run("stale_recovery", *benchmark)
+    require(recovery["verification"]["clean_first"] and recovery["bindings"]["verified"],
+            "A failed rebuild left a reusable verification record")
+
+    cmake = project / "CMakeLists.txt"
+    original_cmake = cmake.read_bytes()
+    try:
+        cmake.write_bytes(original_cmake + b"\nset_tests_properties(kernel_contract PROPERTIES DISABLED TRUE)\n")
+        disabled = run("disabled_contract", *benchmark, expected=1)
+        require(disabled["verification"]["tests"]["disabled"] == 1 and not disabled["benchmarks"]
+                and "kernel_contract" in disabled["error"] and "execution" not in disabled,
+                "A disabled correctness test earned a speedup")
+    finally:
+        cmake.write_bytes(original_cmake)
 
     config = project / "cppe.toml"
     original_config = config.read_bytes()
@@ -148,7 +178,6 @@ def exercise(root: Path, args, evidence: dict) -> None:
     finally:
         config.write_bytes(original_config)
 
-    source = project / "src/total.cpp"
     original = source.read_text(encoding="utf-8")
     marker = "    std::int64_t result{};"
     require(original.count(marker) == 1, "Mutation no longer applies")

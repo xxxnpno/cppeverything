@@ -104,6 +104,10 @@ with different overflow semantics fails the task.
 `asm bench` runs Release verification and inspects both functions in the
 linked `cppe_bench` executable. Use `--cxx` and a fresh `--build-dir` for a
 different compiler. The harness checks every case before timing.
+Timing requires one executed, passing `kernel_contract` test and no skipped or
+disabled tests. The CLI checks the lab files, executable and compilation
+database against the verified build. Replacing a source with an older timestamp
+cannot silently reuse a different verified implementation.
 It reports the addresses of both call targets relative to a shared function.
 The CLI checks these offsets against the linked symbols. Swapping names,
 changing the workload or modifying the binary invalidates the run.

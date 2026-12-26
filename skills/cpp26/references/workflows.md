@@ -64,6 +64,14 @@ Fix the cause, then rerun the affected profile. Keep compiler/flag artifacts in
 separate build directories; changed driver/frontend/library fingerprints fail
 profile reuse rather than quietly consuming old CMIs.
 
+Verification records the hashes of scanned sources and the top-level build and
+project configuration. A changed input, missing record or interrupted build
+triggers a clean rebuild in an existing Ninja tree. Check the report's
+`clean_first` and `inputs_sha256` fields. Choose a fresh build directory for
+changes to untracked dependencies such as system headers and external libraries.
+Use new filenames for explicit `--output` and `--html` reports. The build directory
+keeps the most recent verification and CTest results.
+
 `verify` probes only baseline and required features in their combined flag
 profile. Use a full `doctor` to explore other capabilities. This avoids repeatedly
 probing unrelated facilities during a normal build without inventing cached

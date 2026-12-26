@@ -198,7 +198,8 @@ auto run(const Context& context, const fs::path& project, const Options& options
         result["status"] = "failed";
     };
     result["verification"] =
-        verify(context, root, options.compiler, "Release", false, options.build, options.timeout);
+        verify(context, root, options.compiler, "Release", false, options.build, options.timeout, std::nullopt,
+               &before);
     const auto& proof = result.at("verification");
     if (!proof.at("ok").get<bool>()) {
         for (const auto& stage : proof.at("stages").as_array()) {
@@ -233,6 +234,11 @@ auto run(const Context& context, const fs::path& project, const Options& options
             return result;
         }
         const auto digest = comparison.at("candidate").at("artifact").at("sha256").get<std::string>();
+        const auto& artifacts = proof.at("artifacts");
+        if (artifacts.at("benchmark_sha256").get<std::string>() != digest ||
+            artifacts.at("compile_commands_sha256").get<std::string>() != sha256(raw)) {
+            throw std::runtime_error("Benchmark or compiler commands changed after CTest");
+        }
         const auto anchor = kernel_address(image.inspect("cppe_bench_anchor"));
         const auto offset_a = kernel_address(comparison.at("baseline")) - anchor;
         const auto offset_b = kernel_address(comparison.at("candidate")) - anchor;

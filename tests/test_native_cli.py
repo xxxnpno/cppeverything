@@ -35,6 +35,23 @@ class NativeCLI(unittest.TestCase):
         self.assertEqual(result.returncode, status, (args, result.stderr[:1000], result.stdout[:1000]))
         return result
 
+    def test_explicit_reports_never_overwrite_an_existing_file(self):
+        project = self.root / "uncreated"
+        report = self.root / "notes.cpp"
+        sentinel = b"// user content\r\n"
+        report.write_bytes(sentinel)
+        for action in (["features", "checked_add"], ["lint", self.root], ["verify", project],
+                       ["doctor"], ["compare", "--cxx", "a", "--cxx", "b"],
+                       ["eval", "grade", "checked_total", project]):
+            with self.subTest(command=action[0]):
+                result = self.raw(*action, "--output", report, status=2)
+                self.assertIn(b"new report filename", result.stderr)
+                self.assertEqual(report.read_bytes(), sentinel)
+                self.assertFalse(project.exists())
+        fresh = self.root / "reports" / "new.json"
+        output = self.raw("features", "checked_add", "--output", fresh, "--json", status=0)
+        self.assertEqual(json.loads(output.stdout), json.loads(fresh.read_bytes()))
+
     def port(self, *, status=0, bench=False):
         self.manifest.write_text(json.dumps(self.data), encoding="utf-8")
         args = ["port", "bench" if bench else "check", self.manifest, "--json"]

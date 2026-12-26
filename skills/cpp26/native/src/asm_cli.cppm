@@ -128,7 +128,6 @@ export auto assembly_cli(const Context& context, const Arguments& args) -> int {
     }
     const auto& action = args.positional[1];
     const auto path = path_from(args.positional[2]);
-    check_report_paths(args);
     Json result;
     if (action == "example") {
         args.validate({"--agent", "--json"}, 3, 3);

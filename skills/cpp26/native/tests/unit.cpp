@@ -49,11 +49,15 @@ auto data_tests() -> void {
     require(toml.at("toolchain").at("name").get<std::string>() == "two\nlines", "TOML multiline literal");
     rejects([]() -> void { static_cast<void>(cppe::parse_toml("a=1\na=2\n")); }, "Duplicate TOML key");
     const auto junit = cppe::junit_summary(
-        "<?xml version='1.0'?><testsuite tests='7' failures='2'><testcase><system-out><![CDATA[a < "
+        "<?xml version='1.0'?><testsuite tests='7' failures='2' disabled='1'><testcase><system-out><![CDATA[a < "
         "b]]></system-out></testcase></testsuite>");
     require(junit.at("tests").get<int>() == 7 && junit.at("failures").get<int>() == 2 &&
-                junit.at("errors").get<int>() == 0,
+                junit.at("errors").get<int>() == 0 && junit.at("disabled").get<int>() == 1,
             "JUnit XML counts and absent attributes");
+    const auto runs = cppe::junit_summary(
+        "<testsuite tests='3'><testcase name='gate' status='run'/><testcase name='other' status='run'/>"
+        "<testcase name='gate' status='disabled'/></testsuite>", "gate");
+    require(runs.at("required_passes").get<int>() == 1, "Only executed contract tests count");
     rejects([]() -> void { static_cast<void>(cppe::junit_summary("<testsuite><testcase></testsuite>")); },
             "Malformed JUnit XML");
     rejects([]() -> void { static_cast<void>(cppe::junit_summary("<testsuite tests='7oops'/>")); },

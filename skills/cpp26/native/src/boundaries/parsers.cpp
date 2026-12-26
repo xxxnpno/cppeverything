@@ -88,8 +88,8 @@ extern "C" auto cppe_data_parse(const char* text, std::size_t length, bool toml,
     }
 }
 
-extern "C" auto cppe_junit_summary(const char* text, std::size_t length, std::uint64_t* counts, char* error,
-                                   std::size_t capacity) noexcept -> bool {
+extern "C" auto cppe_junit_summary(const char* text, std::size_t length, std::uint64_t* counts,
+                                   const char* required, char* error, std::size_t capacity) noexcept -> bool {
     try {
         pugi::xml_document document;
         const auto result = document.load_buffer(text, length);
@@ -100,7 +100,17 @@ extern "C" auto cppe_junit_summary(const char* text, std::size_t length, std::ui
         if (!root) {
             throw std::invalid_argument("JUnit XML has no document element");
         }
-        constexpr std::array names{"tests", "failures", "errors", "skipped"};
+        constexpr std::array names{"tests", "failures", "errors", "skipped", "disabled"};
+        counts[names.size()] = 0;
+        if (required) {
+            for (const auto test : root.children("testcase")) {
+                if (std::string_view(test.attribute("name").value()) == required &&
+                    std::string_view(test.attribute("status").value()) == "run" &&
+                    !test.child("skipped") && !test.child("failure") && !test.child("error")) {
+                    ++counts[names.size()];
+                }
+            }
+        }
         for (std::size_t index{}; index < names.size(); ++index) {
             counts[index] = 0;
             if (const auto attribute = root.attribute(names[index])) {

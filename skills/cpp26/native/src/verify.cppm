@@ -6,6 +6,43 @@ import cppe.lint;
 import cppe.probes;
 import cppe.process;
 
+namespace cppe {
+// Ninja checks timestamps. Only reuse previous outputs when the last successful
+// verification also describes the current sources and measured artifacts.
+auto benchmark_files(const fs::path& build) -> Json {
+    const auto binary = build / (windows() ? "cppe_bench.exe" : "cppe_bench");
+    return {{"benchmark_sha256", file_hash(binary)},
+            {"compile_commands_sha256", file_hash(build / "compile_commands.json")}};
+}
+
+auto reusable_build(const fs::path& build, const std::string& digest, bool benchmark) -> bool {
+    try {
+        const auto previous = read_json(build / "verification.json");
+        return previous.value("ok", false) && previous.value("inputs_sha256", "") == digest &&
+               (!benchmark || previous.at("artifacts") == benchmark_files(build));
+    } catch (const std::exception&) {
+        // An older, missing or incomplete record cannot vouch for the outputs.
+        return false;
+    }
+}
+
+auto test_evidence(const Json& summary, bool benchmark) -> std::string {
+    const auto tests = summary.at("tests").get<std::uint64_t>();
+    const auto skipped = summary.at("skipped").get<std::uint64_t>();
+    const auto disabled = summary.at("disabled").get<std::uint64_t>();
+    if (disabled >= tests || skipped >= tests - disabled) {
+        return "CTest ran no active tests";
+    }
+    if (summary.at("failures").get<std::uint64_t>() || summary.at("errors").get<std::uint64_t>()) {
+        return "CTest reported failures or errors";
+    }
+    if (benchmark && (skipped || disabled || summary.at("required_passes").get<int>() != 1)) {
+        return "Timing requires one passing kernel_contract and no skipped or disabled tests";
+    }
+    return {};
+}
+}
+
 export namespace cppe {
 using Log = std::function_ref<void(std::string_view)>;
 auto same_profile(Json saved, const Json& current) -> bool {
@@ -24,7 +61,7 @@ auto same_profile(Json saved, const Json& current) -> bool {
 auto verify(const Context& context, const fs::path& directory, std::string_view compiler = "g++",
             std::string_view build_type = "Debug", bool sanitize = false,
             const std::optional<fs::path>& build_directory = std::nullopt, double timeout = 300,
-            const std::optional<Log>& log = std::nullopt) -> Json {
+            const std::optional<Log>& log = std::nullopt, const Json* benchmark_inputs = nullptr) -> Json {
     const auto root = resolved(directory);
     if (!fs::is_directory(root)) {
         throw std::invalid_argument("Project directory does not exist: " + path_text(root));
@@ -71,7 +108,15 @@ auto verify(const Context& context, const fs::path& directory, std::string_view 
         write_json(build / "verification.json", report);
         return Json(std::move(report));
     };
-    const auto policy = lint(root);
+    Json stamps = benchmark_inputs ? *benchmark_inputs : Json::object();
+    for (const auto name : {"cppe.toml", "CMakeLists.txt", "benchmark.cmake"}) {
+        if (fs::is_regular_file(root / name) && !stamps.contains(name)) {
+            stamps[name] = file_hash(root / name);
+        }
+    }
+    const auto policy = lint(root, &stamps);
+    const auto digest = sha256(stamps.dump());
+    report["inputs_sha256"] = digest;
     const bool policy_ok = policy.at("ok").get<bool>() && policy.at("findings").empty();
     stage("source-policy", policy_ok, policy);
     if (!policy_ok) {
@@ -119,23 +164,65 @@ auto verify(const Context& context, const fs::path& directory, std::string_view 
     }
     write_json(profile_path, profile);
     stage("build-profile", true, profile);
+    const bool clean = fs::exists(build / "build.ninja") &&
+                       !reusable_build(build, digest, benchmark_inputs != nullptr);
+    report["clean_first"] = clean;
+    // Leave an unsuccessful record even if this process stops partway through a build.
+    write_json(build / "verification.json", report);
+    Strings build_command{"cmake", "--build", path_text(build), "--parallel", "2"};
+    if (clean) {
+        build_command.push_back("--clean-first");
+    }
+    const TemporaryDirectory test_output("cppe-junit-");
+    const auto xml = test_output.path() / "ctest.xml";
     const std::vector<std::pair<std::string, Strings>> commands{
         {"configure",
          {"cmake", "-S", path_text(root), "-B", path_text(build), "-G", "Ninja",
           "-DCMAKE_CXX_COMPILER=" + probe.at("compiler").get<std::string>(),
           "-DCMAKE_BUILD_TYPE=" + std::string(build_type), "-DCPPE_FEATURE_FLAGS=" + join(flags, ";"),
           "-DCPPE_SANITIZE=" + std::string(sanitize ? "ON" : "OFF")}},
-        {"build", {"cmake", "--build", path_text(build), "--parallel", "2"}},
+        {"build", std::move(build_command)},
         {"test",
          {"ctest", "--test-dir", path_text(build), "--output-on-failure", "--no-tests=error",
-          "--output-junit", path_text(build / "ctest.xml")}}};
+          "--output-junit", path_text(xml)}}};
     for (const auto& [name, command] : commands) {
-        const auto step = run_process(command, root, timeout);
-        stage(name, success(step), step);
-        if (name == "test" && fs::is_regular_file(build / "ctest.xml")) {
-            report["tests"] = junit_summary(read_bytes(build / "ctest.xml"));
+        auto step = run_process(command, root, timeout);
+        bool passed = success(step);
+        try {
+            if (passed && name == "build" && benchmark_inputs) {
+                report["artifacts"] = benchmark_files(build);
+            }
+            if (name == "test") {
+                if (fs::is_regular_file(xml)) {
+                    const auto bytes = read_bytes(xml);
+                    write_bytes(build / "ctest.xml", bytes);
+                    report["tests"] = junit_summary(bytes, benchmark_inputs ? "kernel_contract" : nullptr);
+                    if (passed) {
+                        const auto reason = test_evidence(report.at("tests"), benchmark_inputs != nullptr);
+                        if (!reason.empty()) {
+                            throw std::runtime_error(reason);
+                        }
+                    }
+                } else if (passed) {
+                    throw std::runtime_error("Missing CTest results for this run");
+                }
+                if (passed && benchmark_inputs && report.at("artifacts") != benchmark_files(build)) {
+                    throw std::runtime_error("Benchmark or compiler commands changed during CTest");
+                }
+                if (passed) {
+                    for (const auto& [path, hash] : stamps.items()) {
+                        if (file_hash(root / path_from(path)) != hash.get<std::string>()) {
+                            throw std::runtime_error("Input changed during verification: " + path);
+                        }
+                    }
+                }
+            }
+        } catch (const std::exception& error) {
+            step["error"] = error.what();
+            passed = false;
         }
-        if (!success(step)) {
+        stage(name, passed, step);
+        if (!passed) {
             if (step.value("launch_error", false)) {
                 report["exit_code"] = 2;
             }

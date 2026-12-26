@@ -51,8 +51,7 @@ auto read_bytes(const fs::path& path) -> std::string {
     }
     return result;
 }
-auto read_text(const fs::path& path) -> std::string {
-    auto text = read_bytes(path);
+auto normalize_text(std::string text) -> std::string {
     validate_utf8(text);
     auto write = text.find('\r');
     if (write == text.npos) {
@@ -71,6 +70,9 @@ auto read_text(const fs::path& path) -> std::string {
     }
     text.resize(write);
     return text;
+}
+auto read_text(const fs::path& path) -> std::string {
+    return normalize_text(read_bytes(path));
 }
 auto write_bytes(const fs::path& path, std::string_view data) -> void {
     if (!path.parent_path().empty()) {

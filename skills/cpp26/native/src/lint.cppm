@@ -343,7 +343,7 @@ auto check_source(std::string_view path, std::string_view source, bool allowed =
     });
     return findings;
 }
-auto lint(const fs::path& directory) -> Json {
+auto lint(const fs::path& directory, Json* fingerprints = nullptr) -> Json {
     const auto root = resolved(directory);
     if (!fs::is_directory(root)) {
         throw std::invalid_argument("Project directory does not exist: " + path_text(root));
@@ -406,7 +406,15 @@ auto lint(const fs::path& directory) -> Json {
         if (allowed) {
             boundaries.push_back(path);
         }
-        for (auto& finding : check_source(path, read_text(file), allowed).as_array()) {
+        auto bytes = read_bytes(file);
+        if (fingerprints) {
+            const auto digest = sha256(bytes);
+            if (const auto previous = fingerprints->find(path); previous && *previous != Json(digest)) {
+                throw std::runtime_error("Source changed before lint: " + path);
+            }
+            (*fingerprints)[path] = digest;
+        }
+        for (auto& finding : check_source(path, normalize_text(std::move(bytes)), allowed).as_array()) {
             if (finding.at("severity").get<std::string>() == "error") {
                 ok = false;
             }

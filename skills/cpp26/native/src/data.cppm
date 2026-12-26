@@ -7,7 +7,8 @@ extern "C" {
 using cppe_data_event = bool (*)(void*, int, const char*, std::size_t, std::int64_t, std::uint64_t, double);
 auto cppe_data_parse(const char*, std::size_t, bool, cppe_data_event, void*, char*, std::size_t) noexcept
     -> bool;
-auto cppe_junit_summary(const char*, std::size_t, std::uint64_t*, char*, std::size_t) noexcept -> bool;
+auto cppe_junit_summary(const char*, std::size_t, std::uint64_t*, const char*, char*, std::size_t) noexcept
+    -> bool;
 }
 
 export namespace cppe {
@@ -446,12 +447,18 @@ auto parse_json(std::string_view text) -> Json {
 auto parse_toml(std::string_view text) -> Json {
     return parse_document(text, true);
 }
-auto junit_summary(std::string_view text) -> Json {
-    std::array<std::uint64_t, 4> counts{};
+auto junit_summary(std::string_view text, const char* required = nullptr) -> Json {
+    std::array<std::uint64_t, 6> counts{};
     std::array<char, 2048> error{};
-    if (!cppe_junit_summary(text.data(), text.size(), counts.data(), error.data(), error.size())) {
+    if (!cppe_junit_summary(text.data(), text.size(), counts.data(), required, error.data(), error.size())) {
         throw std::invalid_argument(error.data());
     }
-    return {{"tests", counts[0]}, {"failures", counts[1]}, {"errors", counts[2]}, {"skipped", counts[3]}};
+    Json result{{"tests", counts[0]}, {"failures", counts[1]}, {"errors", counts[2]},
+                {"skipped", counts[3]}, {"disabled", counts[4]}};
+    if (required) {
+        result["required_test"] = required;
+        result["required_passes"] = counts[5];
+    }
+    return result;
 }
 }

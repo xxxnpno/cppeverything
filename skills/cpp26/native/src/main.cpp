@@ -70,7 +70,7 @@ Behavioral ports and grading
     }
     std::cout << R"(
 Reports and exits
-  --json prints machine-readable evidence. --output FILE saves a JSON report.
+  --json prints machine-readable evidence. --output NEW_FILE saves a JSON report.
   --timeout SECONDS bounds compiler or analysis steps. Ports use manifest limits.
   Exit 0 passed, 1 failed or no match, 2 invalid setup or unavailable tools.
 )";
@@ -126,7 +126,7 @@ auto context(const Arguments& arguments) -> cppe::Context {
 }
 auto emit(const Arguments& arguments, const Json& report) -> void {
     if (arguments.has("--output")) {
-        cppe::write_json(cppe::path_from(arguments.get("--output")), report);
+        cppe::write_fresh(cppe::path_from(arguments.get("--output")), report.dump(2) + "\n");
     }
     if (arguments.has("--json")) {
         std::cout << report.dump(2) << '\n';
@@ -149,6 +149,7 @@ auto run(const Arguments& arguments) -> int {
         help(arguments);
         return 0;
     }
+    cppe::check_report_paths(arguments);
     const auto current = context(arguments);
     const auto& command = arguments.positional.front();
     if (arguments.has("--agent") && arguments.get("--agent") != "codex" &&
@@ -224,7 +225,6 @@ auto run(const Arguments& arguments) -> int {
         } else {
             throw std::invalid_argument("Expected port example, check or bench");
         }
-        cppe::check_report_paths(arguments);
         std::optional<cppe::fs::path> replacement;
         if (arguments.has("--candidate")) {
             replacement = cppe::path_from(arguments.get("--candidate"));
