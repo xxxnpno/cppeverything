@@ -22,18 +22,22 @@ auto loop_source(const Json& code, int loop) -> std::pair<std::string, std::size
         auto line = item.at("asm").get<std::string>();
         line = trim(line.substr(0, line.find('#')));
         const auto kind = item.at("kind").get<std::string>();
+        const auto mnemonic = item.at("mnemonic").get<std::string>();
+        if ((kind == "conditional" || kind == "jump") && !line.starts_with(mnemonic + " ")) {
+            // Rewriting e.g. addr32 loop would change which counter register is used.
+            throw std::invalid_argument("Cannot preserve a prefixed branch in the selected loop");
+        }
         if (offset == end) {
-            line = item.at("mnemonic").get<std::string>() + " .Lrepeat";
+            line = mnemonic + " .Lrepeat";
         } else if (kind == "conditional" && item.contains("target_offset")) {
             const auto target = item.at("target_offset").get<std::int64_t>();
             if (start <= target && target <= end) {
                 throw std::invalid_argument(
                     "Region contains internal control flow. Select a simple inner loop.");
             }
-            line = item.at("mnemonic").get<std::string>() + " .Lexit";
+            line = mnemonic + " .Lexit";
         } else if (kind != "other") {
-            throw std::invalid_argument(
-                "Cannot model calls, returns, indirect or interior jumps as a linear path");
+            throw std::invalid_argument("Cannot model " + mnemonic + " inside a linear path");
         }
         // Never send symbol text, comments or arbitrary directives to the assembler.
         constexpr std::string_view letters = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ";

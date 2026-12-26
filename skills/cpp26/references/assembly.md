@@ -72,9 +72,11 @@ cppe asm inspect build/release/app --symbol checked_total --sequence add,jo --fo
 ```
 
 These are example checks for a known compiler and target. Choose checks
-that express a real constraint. `--require OP` and `--forbid OP` match exact
-lowercase mnemonics. `--sequence OP,OP` checks adjacency in disassembly
-order. It cannot prove the path executes. All three are repeatable.
+that express a real constraint. Use exact lowercase mnemonics. Two generic
+prohibitions also cover width-specific and far forms. `--forbid call` rejects
+calls such as `callw` and `lcall`. `--forbid jmp` covers unconditional jumps
+including `jmpw` and `ljmp`. Positive requirements remain exact.
+`--sequence OP,OP` checks adjacent instructions in disassembly order. It cannot prove the path executes. All three are repeatable.
 `--max-bytes`, `--max-instructions` and `--max-branches` apply to the candidate
 only. Branch limits count conditional branches. The same options work with
 `asm bench` and `asm sweep`. The CLI withholds timings if a linked candidate
@@ -90,10 +92,11 @@ sequence is required. Other correct lowerings exist.
 The JSON preserves artifact and selected-code SHA-256 values, tool identity,
 instruction bytes, offsets, mnemonic counts, direct back edges and the
 candidate-minus-baseline delta. The text diff normalizes direct targets
-inside the selected symbol. COFF often lacks a function size. Counts stop at
-the next label, with trailing alignment NOPs after a return or jump reported
-separately. Split cold sections, callees and ambiguous padding need human
-review. Stripped images, truncated output and decode errors fail closed.
+inside the selected symbol. Named local labels can belong to the same
+function. The decoder follows contiguous instructions up to the symbol's
+size or the next typed function. COFF often lacks a function size. The
+decoder separates unreferenced trailing alignment NOPs after a return or
+jump. Review callees, ambiguous padding and split code on other toolchains. Stripped images, truncated output and decode errors fail closed.
 
 ## Compare implementations on real inputs
 
@@ -124,9 +127,11 @@ It reports the addresses of both call targets relative to a shared function.
 The CLI checks these offsets against the linked symbols. Swapping names,
 changing the workload or modifying the binary invalidates the run.
 Both arms run in the same process, alternating AB/BA. They use separately
-compiled functions with LTO disabled for this experiment. Input setup,
-allocation, I/O and validation are outside the timed interval. Calls and
-result stores are inside. Every result, including warm-ups, is checked.
+compiled functions with LTO disabled for this experiment. The harness keeps
+input setup, result buffer allocation, I/O and validation outside the timed
+interval. Each side keeps its own result slots across warmups and samples.
+Calls, their allocations and replacing previous results are timed. Every
+result, including warm-ups, is checked.
 Inspect the caller if optimization could hoist or eliminate repeated work.
 
 The A/B column is the median of paired baseline/candidate times. Above one
@@ -247,7 +252,8 @@ cppe asm inspect ../sum-lab/build/release/cppe_bench --symbol checked_total --lo
 
 Pass `--llvm-mca PATH` if needed. The model repeats the selected path 100
 times, treating conditional exits as untaken and the final branch as the
-loop edge. It rejects internal jumps, calls and unsupported instructions.
+loop edge. It rejects internal jumps, calls, traps, system transfers and branches
+whose prefixes would be lost during modeling.
 Check the recorded assembly input and CPU. Reciprocal throughput describes
 the scheduling model. Real branch prediction, cache misses and elapsed time
 need measurements. Do not model a whole multi-path function as one loop.

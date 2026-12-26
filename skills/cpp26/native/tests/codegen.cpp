@@ -103,10 +103,129 @@ auto partitions() -> void {
             "No guard bypass or false adjacency at fragment boundaries");
 }
 
+auto local_labels() -> void {
+    const auto table = assembly::symbol_table(R"(sample.o:     file format pe-x86-64
+[  2](sec  1)(fl 0x00)(ty   20)(scl   2) (nx 1) 0x0000000000000000 routine
+[  4](sec  1)(fl 0x00)(ty    0)(scl   6) (nx 0) 0x0000000000000005 named_label
+[  5](sec  1)(fl 0x00)(ty   20)(scl   2) (nx 1) 0x000000000000000b following
+)");
+    constexpr std::string_view text = R"(0000000000000000 <routine>:
+   0: 85 c0          test eax,eax
+   2: 74 01          je 5 <named_label>
+   4: c3             ret
+
+0000000000000005 <named_label>:
+   5: e8 00 00 00 00 call a <named_label+0x5>
+   a: c3             ret
+
+000000000000000b <following>:
+   b: c3             ret
+)";
+    const auto routine = assembly::resolve_symbol(table, "routine");
+    const auto code = assembly::decode(text, routine, nullptr, table.symbols);
+    const auto sized = assembly::decode(text, {"routine", 11});
+    require(code.at("metrics").at("instructions") == Json(5) && code.at("metrics").at("bytes") == Json(11) &&
+                code.at("code_sha256") == sized.at("code_sha256") &&
+                assembly::decode(text, table.symbols.back()).at("metrics").at("bytes") == Json(1),
+            "Keep named basic blocks in both sized and unsized functions, stopping at the next function");
+    const auto checks = assembly::check_code(code, {{}, {"call"}, {"ret,call"}, {{"bytes", 5}}});
+    require(!checks[0].at("ok").get<bool>() && checks[1].at("ok").get<bool>() &&
+                !checks[2].at("ok").get<bool>(),
+            "A local label cannot hide calls, adjacent instructions or excess bytes");
+    const auto later = cppe::replace_all(std::string(text), "74 01          je 5 <named_label>",
+                                         "74 06          je a <named_label+0x5>");
+    require(assembly::decode(later, routine, nullptr, table.symbols).at("metrics") == code.at("metrics"),
+            "A forward branch can reach a later instruction past the label");
+    const auto fallthrough =
+        assembly::decode("0 <routine>:\n 0: 31 c0 xor eax,eax\n2 <inner>:\n 2: ff d0 call rax\n 4: c3 ret\n",
+                         routine, nullptr, table.symbols);
+    require(fallthrough.at("metrics").at("calls") == Json(1), "Keep a fallthrough block");
+    constexpr std::string_view thunk = R"(0 <routine>:
+ 0: e8 03 00 00 00    call 8 <Sleep>
+ 5: c3                ret
+ 6: 90                nop
+ 7: 90                nop
+8 <Sleep>:
+ 8: ff 25 02 00 00 00 jmp QWORD PTR [rip+0x2] # 10 <__imp_Sleep>
+ e: 90                nop
+ f: 90                nop
+)";
+    const auto imported = assembly::decode(thunk, routine, nullptr, table.symbols);
+    require(imported.at("metrics").at("bytes") == Json(6) &&
+                imported.at("metrics").at("instructions") == Json(2) &&
+                imported.at("metrics").at("jumps") == Json(0) && imported.at("trailing_nop_bytes") == Json(2),
+            "Keep a called import thunk and its padding out of the selected function");
+    require(assembly::decode(thunk, {"routine", 16}).at("metrics").at("bytes") == Json(16),
+            "A declared symbol extent takes priority over fallthrough heuristics");
+    constexpr std::string_view indirect = R"(0 <routine>:
+ 0: 48 8d 05 02 00 00 00 lea rax,[rip+0x2] # 9 <named_label>
+ 7: ff e0                jmp rax
+9 <named_label>:
+ 9: e8 00 00 00 00       call e <named_label+0x5>
+ e: c3                   ret
+)";
+    rejects([&] { assembly::decode(indirect, routine, nullptr, table.symbols); },
+            "An indirect jump cannot prove an unsized function ends before the next untyped label");
+    require(assembly::decode(indirect, {"routine", 15}).at("metrics").at("calls") == Json(1),
+            "Preserve the complete sized function after an indirect jump");
+    const auto typed = assembly::decode("0 <routine>:\n 0: ff e0 jmp rax\n 2: 90 nop\n3 <following>:\n"
+                                        " 3: c3 ret\n",
+                                        routine, nullptr, table.symbols);
+    require(typed.at("metrics").at("bytes") == Json(2) && typed.at("trailing_nop_bytes") == Json(1),
+            "An indirect tail jump still stops before a typed function");
+    rejects([&] { assembly::decode(text, routine); }, "Require boundaries for unsized functions");
+    rejects([&] { assembly::decode(text, {"routine", 12}, nullptr, table.symbols); },
+            "Reject overlapping functions");
+    const auto truncated = text.substr(0, text.find("   5:"));
+    rejects([&] { assembly::decode(truncated, routine, nullptr, table.symbols); },
+            "Reject missing code after a local label");
+    const auto gap = cppe::replace_all(std::string(text), "0005 <named_label>:", "0006 <named_label>:");
+    rejects([&] { assembly::decode(gap, routine, nullptr, table.symbols); }, "Reject a misplaced label");
+    for (const auto line : {"90 nop\n 0: c3 ret\n", "66 90 xchg ax,ax\n"}) {
+        const auto wrapped = std::string("ffffffffffffffff <routine>:\n ffffffffffffffff: ") + line;
+        rejects([&] { assembly::decode(wrapped, routine); }, "Reject instruction addresses wrapping to zero");
+    }
+}
+
+auto control_flow() -> void {
+    const auto aliases = assembly::decode(R"(0 <alias>:
+ 0: 66 e8 00 00 callw 4 <alias+0x4>
+ 4: 66 e9 00 00 jmpw 8 <alias+0x8>
+ 8: 66 cb       retfw
+)",
+                                          {"alias", 10});
+    const auto& metrics = aliases.at("metrics");
+    require(metrics.at("calls") == Json(1) && metrics.at("jumps") == Json(1) &&
+                metrics.at("conditional_branches") == Json(0) &&
+                aliases.at("instructions").as_array().back().at("kind") == Json("return"),
+            "Classify explicit-width calls, jumps and far returns");
+    const auto checks = assembly::check_code(
+        aliases, {{"call", "callw"}, {"call", "jmp", "callq"}, {"callw,jmpw", "call,jmp"}, {}});
+    const std::array expected{false, true, false, false, true, true, false};
+    for (std::size_t i{}; i < expected.size(); ++i) {
+        require(checks[i].at("ok").get<bool>() == expected[i], "Only generic bans include width aliases");
+    }
+    for (const auto opcode : {"0f 0b ud2", "0f 05 syscall", "cd 80 int 0x80"}) {
+        const auto listing = std::string("0 <trap>:\n 0: 83 c0 01 add eax,0x1\n 3: ") + opcode +
+                             "\n 5: 83 f8 08 cmp eax,0x8\n 8: 75 f6 jne 0 <trap>\n a: c3 ret\n";
+        const auto code = assembly::decode(listing, {"trap", 11});
+        require(assembly::check_code(code, {{}, {"call"}, {}, {}})[0].at("ok").get<bool>(),
+                "A system instruction is distinct from a call");
+        rejects([&] { assembly::loop_source(code, 1); }, "Reject a trap or system transfer in a linear path");
+    }
+    const auto counter = assembly::decode(
+        "0 <counter>:\n 0: 83 c0 01 add eax,0x1\n 3: 67 e2 fa addr32 loop 0 <counter>\n 6: c3 ret\n",
+        {"counter", 7});
+    require(counter.at("back_edges").size() == 1, "Keep prefixed loop evidence");
+    rejects([&] { assembly::loop_source(counter, 1); }, "Never silently change a loop counter width");
+}
+
 auto instructions() -> void {
     const assembly::Symbol total{"total", 8};
     const auto code = assembly::decode(body, total);
-    const auto padded = assembly::decode(std::string(body) + std::string(tail), {"total", 0});
+    const std::array functions{assembly::Symbol{"total", 0}, assembly::Symbol{"external", 0}};
+    const auto padded =
+        assembly::decode(std::string(body) + std::string(tail), functions.front(), nullptr, functions);
     require(
         padded.at("metrics") ==
             Json{{"instructions", 4}, {"bytes", 8}, {"calls", 0}, {"conditional_branches", 2}, {"jumps", 0}},
@@ -154,7 +273,8 @@ auto instructions() -> void {
     require(prefixed.at("mnemonics") == Json{{"nop", 2}, {"call", 1}, {"stos", 1}, {"ret", 1}},
             "Comments and prefixes cannot forge guards");
     const auto targeted = cppe::replace_all(std::string(body), "401717 <", "401718 <") + std::string(tail);
-    require(assembly::decode(targeted, {"total", 0}).at("trailing_nop_bytes").get<int>() == 0,
+    require(assembly::decode(targeted, functions.front(), nullptr, functions).at("trailing_nop_bytes") ==
+                Json(0),
             "Referenced NOPs remain code");
     const auto [source, count] = assembly::loop_source(code, 1);
     require(count == 3 && source.contains("jo .Lexit") && source.contains("jne .Lrepeat") &&
@@ -327,6 +447,8 @@ auto main() -> int {
     try {
         symbols();
         partitions();
+        local_labels();
+        control_flow();
         instructions();
         timings();
         flags();

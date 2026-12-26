@@ -36,6 +36,12 @@ struct expected_tokens {
     }
 };
 struct sample {
+    sample() = default;
+    sample(sample&&) noexcept = default;
+    auto operator=(sample&&) noexcept -> sample& = default;
+    sample(const sample&) = delete("Input and expected views borrow this sample's storage");
+    auto operator=(const sample&) -> sample& = delete("Views borrow this sample's storage");
+
     std::string id;
     std::size_t calls{};
     std::vector<char> storage;

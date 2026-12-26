@@ -238,17 +238,63 @@ export auto valid_mnemonic(std::string_view name) -> bool {
            name.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789_.") == name.npos;
 }
 auto instruction_kind(std::string_view name) -> std::string_view {
-    if (name == "jmp" || name == "ljmp") {
-        return "jump";
+    if (name.empty()) {
+        return "other";
     }
-    if (name.starts_with('j') || name.starts_with("loop")) {
-        return "conditional";
-    }
-    if (name == "call" || name == "lcall") {
-        return "call";
-    }
-    if (name == "ret" || name == "retf" || name == "iret" || name == "iretq") {
-        return "return";
+    // Keep the listing exact. Only compare the unsuffixed mnemonic for
+    // control transfers that accept a word or quadword width.
+    const auto bare = name.ends_with('w') || name.ends_with('q') ? name.substr(0, name.size() - 1) : name;
+    switch (name.front()) {
+    case 'j':
+        return bare == "jmp" ? "jump" : "conditional";
+    case 'l':
+        if (name.starts_with("loop")) {
+            return "conditional";
+        }
+        if (bare == "ljmp") {
+            return "jump";
+        }
+        if (bare == "lcall") {
+            return "call";
+        }
+        break;
+    case 'c':
+        if (bare == "call") {
+            return "call";
+        }
+        break;
+    case 'r':
+        if (bare == "ret" || bare == "retf") {
+            return "return";
+        }
+        if (name == "rsm") {
+            return "system";
+        }
+        break;
+    case 'i':
+        if (bare == "iret" || name == "iretd") {
+            return "return";
+        }
+        if (name == "int" || name == "int1" || name == "int3" || name == "into") {
+            return "trap";
+        }
+        break;
+    case 'u':
+        if (name == "ud0" || name == "ud1" || name == "ud2") {
+            return "trap";
+        }
+        break;
+    case 'h':
+        if (name == "hlt") {
+            return "trap";
+        }
+        break;
+    case 's':
+        if (name == "syscall" || name == "sysenter" || name == "sysexit" || name == "sysexitq" ||
+            name == "sysret" || name == "sysretd" || name == "sysretq") {
+            return "system";
+        }
+        break;
     }
     return "other";
 }
@@ -264,7 +310,8 @@ struct Instruction {
 
 auto instruction(std::string_view line, std::uint64_t start, std::string& code) -> Instruction {
     const auto colon = line.find(':');
-    if (colon == line.npos || unsigned_number(line.substr(0, colon), 16) != start + code.size()) {
+    if (colon == line.npos || code.size() > std::numeric_limits<std::uint64_t>::max() - start ||
+        unsigned_number(line.substr(0, colon), 16) != start + code.size()) {
         throw std::invalid_argument("Incomplete disassembly near " + std::string(line.substr(0, 120)));
     }
     line.remove_prefix(colon + 1);
@@ -296,7 +343,8 @@ auto instruction(std::string_view line, std::uint64_t start, std::string& code) 
     do {
         item.mnemonic = word(operands);
     } while (std::ranges::contains(prefixes, item.mnemonic) || item.mnemonic.starts_with("rex."));
-    if (!valid_mnemonic(item.mnemonic) || code.size() == item.offset || code.size() - item.offset > 15) {
+    if (!valid_mnemonic(item.mnemonic) || code.size() == item.offset || code.size() - item.offset > 15 ||
+        code.size() - 1 > std::numeric_limits<std::uint64_t>::max() - start) {
         throw std::invalid_argument("Undecoded x86-64 instruction at +0x" + hex(item.offset, 1) + ": " +
                                     item.text.substr(0, 120));
     }
@@ -311,9 +359,16 @@ auto instruction(std::string_view line, std::uint64_t start, std::string& code) 
     return item;
 }
 
-export auto decode(std::string_view text, const Symbol& symbol, std::string* concatenated = nullptr) -> Json {
+export auto decode(std::string_view text, const Symbol& symbol, std::string* concatenated = nullptr,
+                   std::span<const Symbol> functions = {}) -> Json {
     std::optional<std::uint64_t> base;
+    bool pending_label{};
     std::vector<Instruction> instructions;
+    std::size_t kept{};
+    std::uint64_t furthest_branch{};
+    const auto ends_in_transfer = [&] {
+        return kept && (instructions[kept - 1].kind == "return" || instructions[kept - 1].kind == "jump");
+    };
     std::string code;
     for (auto line : text | std::views::split('\n')) {
         const auto row = strip(std::string_view(line));
@@ -323,12 +378,43 @@ export auto decode(std::string_view text, const Symbol& symbol, std::string* con
         const auto label = row.find(" <");
         if (row.ends_with(">:") && label != row.npos &&
             row.substr(0, label).find_first_not_of("0123456789abcdef") == row.npos) {
-            if (base) {
+            const auto name = row.substr(label + 2, row.size() - label - 4);
+            const auto address = unsigned_number(row.substr(0, label), 16);
+            if (!base) {
+                if (name == symbol.name) {
+                    base = address;
+                }
+                continue;
+            }
+            // A named label can introduce another basic block of the selected
+            // function. COFF frequently has no size, so consult the function
+            // table before deciding which labels end the disassembly.
+            if (symbol.size && code.size() == symbol.size) {
                 break;
             }
-            if (row.substr(label + 2, row.size() - label - 4) == symbol.name) {
-                base = unsigned_number(row.substr(0, label), 16);
+            if (address < *base || address - *base != code.size() || name == symbol.name ||
+                (!symbol.size && functions.empty())) {
+                throw std::invalid_argument("Ambiguous label in disassembly of " + symbol.name);
             }
+            if (std::ranges::contains(functions, name, &Symbol::name)) {
+                break;
+            }
+            // Linkers can append untyped import thunks after a return and
+            // alignment NOPs. Follow an unsized function across such a boundary
+            // only when a branch reaches this block or a later one. A call to
+            // the next symbol does not make the callee part of this function.
+            if (!symbol.size && ends_in_transfer()) {
+                const auto next = kept < instructions.size() ? *base + instructions[kept].offset : address;
+                if (furthest_branch < next) {
+                    const auto& last = instructions[kept - 1];
+                    if (last.kind == "jump" && !last.target) {
+                        // An indirect jump may select a block after this label.
+                        throw std::invalid_argument("Ambiguous label after indirect jump in " + symbol.name);
+                    }
+                    break;
+                }
+            }
+            pending_label = true;
             continue;
         }
         if (!base) {
@@ -338,10 +424,21 @@ export auto decode(std::string_view text, const Symbol& symbol, std::string* con
             break;
         }
         instructions.push_back(instruction(row, *base, code));
+        const auto& item = instructions.back();
+        if (item.mnemonic != "nop") {
+            kept = instructions.size();
+        }
+        if (item.target && (item.kind == "conditional" || item.kind == "jump")) {
+            furthest_branch = std::max(furthest_branch, *item.target);
+        }
+        pending_label = false;
     }
     if (!base || instructions.empty()) {
         throw std::invalid_argument("No disassembly for '" + symbol.name +
                                     "'. Inspect a non-LTO object or a linked image.");
+    }
+    if (pending_label) {
+        throw std::invalid_argument("Missing instructions after local label in " + symbol.name);
     }
     if (symbol.size && symbol.size != code.size()) {
         throw std::invalid_argument("Incomplete symbol " + symbol.name + ", expected " +
@@ -350,16 +447,12 @@ export auto decode(std::string_view text, const Symbol& symbol, std::string* con
     }
 
     // Only prune unreferenced terminal padding when the table omitted the size.
-    auto kept = instructions.size();
-    while (kept && instructions[kept - 1].mnemonic == "nop") {
-        --kept;
-    }
     std::size_t padding{};
-    if (!symbol.size && kept && kept < instructions.size() &&
-        (instructions[kept - 1].kind == "return" || instructions[kept - 1].kind == "jump")) {
+    if (!symbol.size && kept < instructions.size() && ends_in_transfer()) {
         const auto offset = instructions[kept].offset;
         const auto targeted = [&](const Instruction& item) {
-            return item.target && *item.target >= *base + offset && *item.target < *base + code.size();
+            return item.target && *item.target >= *base && *item.target - *base >= offset &&
+                   *item.target - *base < code.size();
         };
         if (std::ranges::none_of(instructions, targeted)) {
             padding = code.size() - offset;

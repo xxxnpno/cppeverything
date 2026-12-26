@@ -199,6 +199,8 @@ def exercise(root: Path, args, evidence: dict) -> None:
     # A timestamp-only incremental build would relink the wrong implementation.
     artifacts = guard["verification"]["artifacts"]
     log = build / ".ninja_log"
+    with (build / "total.vec.txt").open("a", encoding="utf-8") as notes:
+        notes.write("STALE_VECTORIZER_DIAGNOSTIC\n")
     require(hashlib.sha256(log.read_bytes()).hexdigest() == artifacts["ninja_log_sha256"],
             "The verified build omitted its Ninja log")
     try:
@@ -215,6 +217,8 @@ def exercise(root: Path, args, evidence: dict) -> None:
     partial = run("partial_recovery", *benchmark)
     require(partial["verification"]["clean_first"] and partial["assembly"]["candidate"]["code_sha256"]
             == good["candidate"]["code_sha256"], "Reused an unverified library from a partial build")
+    require("STALE_VECTORIZER_DIAGNOSTIC" not in (build / "total.vec.txt").read_text(
+        encoding="utf-8", errors="replace"), "Outdated vectorizer notes survived a clean build")
 
     require(saved.count(b"return result;") == 1, "Stale-build mutation no longer applies")
     try:
@@ -313,8 +317,10 @@ def exercise(root: Path, args, evidence: dict) -> None:
         require(later.get("failed_round") == 2 and not later["benchmarks"] and not later["ok"],
                 "A later failure must invalidate all earlier measurements for that build")
         check_selection(trials)
-        require("Round-by-round evidence" in (root / "sweep.html").read_text(encoding="utf-8"),
-                "Missing comparison report")
+        rendered = (root / "sweep.html").read_text(encoding="utf-8")
+        require(all(label in rendered for label in ("Round-by-round evidence", "Trial 0 · total.cpp · release",
+                                                   "Trial 1 · group4.cpp · release", 'href="#build1"',
+                                                   "failed in round 2")), "Missing comparison details")
         require(all(result["ok"] for result in (passed, group4, group8))
                 and not failed["benchmarks"] and "tail-33" in failed["error"]
                 and sorted(i for group in trials["code_groups"].values() for i in group) == [0, 1, 2],

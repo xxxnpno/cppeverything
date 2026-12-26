@@ -83,7 +83,7 @@ public:
         const auto disassemble = [&](const Symbol& part) {
             const auto raw = read(
                 {"-M", "intel", "--insn-width=16", "--disassemble-zeroes", "--disassemble=" + part.name});
-            return decode(raw, part, cold.empty() ? nullptr : &bytes);
+            return decode(raw, part, cold.empty() ? nullptr : &bytes, table_.symbols);
         };
         auto result = disassemble(symbol);
         if (!cold.empty()) {
@@ -112,7 +112,11 @@ auto check_code(const Json& code, const Checks& requests) -> Json {
             if (!valid_mnemonic(name)) {
                 throw std::invalid_argument("Expected a single lowercase mnemonic, got " + name);
             }
-            const auto count = code.at("mnemonics").value(name, 0);
+            // A no-call or no-jump constraint covers explicit-width and far
+            // forms too. Positive requirements and ordered sequences stay exact.
+            const auto count = !require && name == "call"  ? code.at("metrics").at("calls").get<int>()
+                               : !require && name == "jmp" ? code.at("metrics").at("jumps").get<int>()
+                                                           : code.at("mnemonics").value(name, 0);
             checks.push_back(Json{{"rule", require ? "require" : "forbid"},
                                   {"mnemonic", name},
                                   {"count", count},

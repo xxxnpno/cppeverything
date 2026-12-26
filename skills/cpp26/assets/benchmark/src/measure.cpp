@@ -11,6 +11,11 @@ namespace {
 using clock_type = std::chrono::steady_clock;
 using duration = std::chrono::nanoseconds;
 
+// A bool result needs an ordinary store too. Avoid vector<bool> proxy writes.
+template <class Result> struct slot {
+    Result value;
+};
+
 auto number(std::string_view text) -> std::optional<int> {
     int value{};
     const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), value);
@@ -23,24 +28,22 @@ auto number(std::string_view text) -> std::optional<int> {
 auto measure(auto function, const workload::sample& test, auto& results)
     -> std::optional<duration> {
     const auto start = clock_type::now();
-    for (auto& value : results) {
-        value = function(test.input);
+    for (auto& item : results) {
+        item.value = function(test.input);
     }
     const auto elapsed = std::chrono::duration_cast<duration>(clock_type::now() - start);
-    // Every call stays observable. Validation, allocation and I/O are outside the interval.
-    if (elapsed.count() <= 0 || !std::ranges::all_of(results, [&](const auto& value) {
-            return value == test.expected;
+    // Kernel allocations and result replacement are timed. Validation and
+    // the harness's I/O and backing-buffer setup are outside the interval.
+    if (elapsed.count() <= 0 || !std::ranges::all_of(results, [&](const auto& item) {
+            return item.value == test.expected;
         })) {
         return std::nullopt;
     }
     return elapsed;
 }
 
-auto pairs(const workload::sample& test, int count, std::string_view phase) -> bool {
-    // Keep ownership, destruction and reuse on the same side of each pair.
-    // The two representations need only compare equal to the independent oracle.
-    std::vector<decltype(workload::baseline(test.input))> old_results(test.calls);
-    std::vector<decltype(workload::candidate(test.input))> new_results(test.calls);
+auto pairs(const workload::sample& test, int count, std::string_view phase,
+           auto& old_results, auto& new_results) -> bool {
     for (int index = 0; index < count; ++index) {
         const auto first = index % 2 == 0;
         const auto a = [&] { return measure(workload::baseline, test, old_results); };
@@ -95,7 +98,12 @@ auto main(int argc, char* argv[]) -> int {
     std::println("checked {}", checked);
     if (!check) {
         for (const auto& test : timed) {
-            if (!pairs(test, *warmup, "warmup") || !pairs(test, *runs, "sample")) {
+            // Each implementation reuses its own slots from warmup through the
+            // final sample, even when the two result representations differ.
+            std::vector<slot<decltype(workload::baseline(test.input))>> old_results(test.calls);
+            std::vector<slot<decltype(workload::candidate(test.input))>> new_results(test.calls);
+            if (!pairs(test, *warmup, "warmup", old_results, new_results) ||
+                !pairs(test, *runs, "sample", old_results, new_results)) {
                 std::cerr << "Unstable result or clock on " << test.id << '\n';
                 return 1;
             }
