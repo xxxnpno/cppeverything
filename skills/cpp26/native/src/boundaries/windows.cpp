@@ -166,6 +166,19 @@ auto environment() -> Environment {
     }
     return result;
 }
+auto environment_value(std::string_view key) -> std::string {
+    const auto name = wide(key);
+    const auto length = GetEnvironmentVariableW(name.c_str(), nullptr, 0);
+    if (!length) {
+        return {};
+    }
+    std::wstring value(length, L'\0');
+    const auto size = GetEnvironmentVariableW(name.c_str(), value.data(), length);
+    if (size >= length) {
+        throw std::runtime_error("Environment changed during lookup");
+    }
+    return utf8(std::wstring_view(value.data(), size));
+}
 auto environment_name_equal(std::string_view left, std::string_view right) -> bool {
     const auto first = wide(left), second = wide(right);
     return CompareStringOrdinal(first.data(), static_cast<int>(first.size()), second.data(),
@@ -176,6 +189,77 @@ auto path_component_equal(const std::filesystem::path& left, const std::filesyst
     const auto& second = right.native();
     return CompareStringOrdinal(first.data(), static_cast<int>(first.size()), second.data(),
                                 static_cast<int>(second.size()), TRUE) == CSTR_EQUAL;
+}
+auto physical_location(const std::filesystem::path& path, const std::ifstream* file)
+    -> std::filesystem::path {
+    // The stream keeps ownership of its native handle. Query the same open
+    // file we will read, including when a parent redirects via a junction.
+    Handle owner;
+    if (!file) {
+        owner.reset(CreateFileW(path.c_str(), 0, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                                nullptr, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, nullptr));
+        if (owner.get() == INVALID_HANDLE_VALUE) {
+            throw std::runtime_error(fail_message("Open path for containment check"));
+        }
+    }
+    const auto handle = file ? file->native_handle() : owner.get();
+    std::array<wchar_t, 512> local;
+    const auto query = [&](std::span<wchar_t> text) {
+        const auto count = GetFinalPathNameByHandleW(handle, text.data(), static_cast<DWORD>(text.size()),
+                                                     FILE_NAME_NORMALIZED | VOLUME_NAME_DOS);
+        if (!count) {
+            throw std::runtime_error(fail_message("GetFinalPathNameByHandleW"));
+        }
+        return count;
+    };
+    const auto size = query(local);
+    if (size < local.size()) {
+        return std::filesystem::path(std::wstring_view(local.data(), size));
+    }
+    std::wstring long_name(size, L'\0');
+    const auto copied = query(long_name);
+    if (copied >= size) {
+        throw std::runtime_error("File path changed during containment check");
+    }
+    long_name.resize(copied);
+    return std::filesystem::path(std::move(long_name));
+}
+auto entry_kind(const std::filesystem::directory_entry& entry) -> EntryKind {
+    const auto attributes = GetFileAttributesW(entry.path().c_str());
+    if (attributes == INVALID_FILE_ATTRIBUTES) {
+        throw std::runtime_error(fail_message("GetFileAttributesW"));
+    }
+    const auto kind = attributes & FILE_ATTRIBUTE_DIRECTORY ? EntryKind::directory : EntryKind::file;
+    if (!(attributes & FILE_ATTRIBUTE_REPARSE_POINT)) {
+        return kind;
+    }
+    // Only name surrogates redirect traversal. Cloud placeholders can also
+    // have reparse tags and should still be visited.
+    WIN32_FIND_DATAW data{};
+    const auto search = FindFirstFileW(entry.path().c_str(), &data);
+    if (search == INVALID_HANDLE_VALUE) {
+        throw std::runtime_error(fail_message("FindFirstFileW"));
+    }
+    FindClose(search);
+    if (!IsReparseTagNameSurrogate(data.dwReserved0)) {
+        return kind;
+    }
+    if (kind == EntryKind::directory) {
+        return EntryKind::skip;
+    }
+    // MinGW can classify a broken file symlink as a regular file. Only skip
+    // absent targets. A permission failure must not turn into a clean scan.
+    const Handle target(CreateFileW(entry.path().c_str(), 0,
+                                    FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
+                                    OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr));
+    if (target.get() == INVALID_HANDLE_VALUE) {
+        const auto error = GetLastError();
+        if (error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND) {
+            return EntryKind::skip;
+        }
+        throw std::runtime_error(fail_message("Open file symlink"));
+    }
+    return EntryKind::file;
 }
 auto platform_description() -> std::string {
     return "Windows";

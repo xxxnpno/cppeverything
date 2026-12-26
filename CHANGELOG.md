@@ -17,6 +17,9 @@
   C++ linter. Use constant space for template depth. Add reproducible
   kernel and whole-tool benchmarks with the host CPU model. Improve
   handling of continued lines, raw strings, templates and module imports.
+- Check the physical file behind a C++26 input stream before scanning it.
+  Avoid repeated path resolution, skip recursive directory links and reject
+  Windows junctions that would redirect an installation outside the project.
 - Protect explicit output files and record ownership of build reports.
   **Upgrade** with a fresh `--build-dir` if an older tree has an untracked
   `ctest.xml`. Verification leaves those results intact.

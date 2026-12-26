@@ -33,10 +33,25 @@ auto within_resolved(const fs::path& child, const fs::path& root) -> bool {
     return true;
 }
 auto within(const fs::path& path, const fs::path& parent) -> bool {
-    return within_resolved(resolved(path), resolved(parent));
+    auto file = resolved(path);
+    const auto root = resolved(parent);
+    if (!within_resolved(file, root)) {
+        return false;
+    }
+    if (windows()) {
+        // MinGW can leave junctions in a weakly canonical path. For a new
+        // destination verify the nearest existing parent before writing.
+        while (!fs::exists(file)) {
+            if (file == root || !file.has_relative_path() || fs::is_symlink(file)) {
+                return false;
+            }
+            file = file.parent_path();
+        }
+        return std::ranges::starts_with(physical_location(file), physical_location(root));
+    }
+    return true;
 }
-auto read_bytes(const fs::path& path) -> std::string {
-    std::ifstream input(path, std::ios::binary);
+auto read_stream(std::ifstream& input, const fs::path& path) -> std::string {
     if (!input) {
         throw std::runtime_error("Cannot read file: " + path_text(path));
     }
@@ -51,6 +66,39 @@ auto read_bytes(const fs::path& path) -> std::string {
     }
     return result;
 }
+auto read_bytes(const fs::path& path) -> std::string {
+    std::ifstream input(path, std::ios::binary);
+    return read_stream(input, path);
+}
+
+// Keep lexical names for diagnostics and patterns. Compare normalized physical
+// components for containment, then consume the already checked stream.
+class SourceTree {
+    fs::path location_;
+
+public:
+    explicit SourceTree(const fs::path& root) : location_(physical_location(root)) {}
+    [[nodiscard]] auto contains(const fs::path& path, const std::ifstream* file = nullptr) const -> bool {
+        return std::ranges::starts_with(physical_location(path, file), location_);
+    }
+    [[nodiscard]] auto read(const fs::path& path) const -> std::optional<std::string> {
+        std::ifstream input(path, std::ios::binary);
+        if (!input) {
+            throw std::runtime_error("Cannot read file: " + path_text(path));
+        }
+        if (!contains(path, &input)) {
+            return {};
+        }
+        return read_stream(input, path);
+    }
+    [[nodiscard]] auto require(const fs::path& path) const -> std::string {
+        auto bytes = read(path);
+        if (!bytes) {
+            throw std::invalid_argument("File resolves outside its source tree: " + path_text(path));
+        }
+        return std::move(*bytes);
+    }
+};
 auto normalize_text(std::string text) -> std::string {
     validate_utf8(text);
     auto write = text.find('\r');
@@ -93,9 +141,12 @@ auto write_json(const fs::path& path, const Json& value) -> void {
 auto read_json(const fs::path& path) -> Json {
     return parse_json(read_bytes(path));
 }
-auto config(const fs::path& root) -> Json {
+auto config(const fs::path& root, const SourceTree& tree) -> Json {
     const auto path = root / "cppe.toml";
-    return fs::exists(path) ? parse_toml(read_bytes(path)) : Json::object();
+    return fs::exists(path) ? parse_toml(tree.require(path)) : Json::object();
+}
+auto config(const fs::path& root) -> Json {
+    return config(root, SourceTree(root));
 }
 auto replace_all(std::string text, std::string_view before, std::string_view after) -> std::string {
     if (before.empty()) {
@@ -272,10 +323,13 @@ auto sha256(std::string_view text) -> std::string {
     hash.update(text);
     return hash.finish();
 }
-auto file_hash(const fs::path& path) -> std::string {
+auto file_hash(const fs::path& path, const SourceTree* scope = nullptr) -> std::string {
     std::ifstream file(path, std::ios::binary);
     if (!file) {
         throw std::runtime_error("Cannot hash file: " + path_text(path));
+    }
+    if (scope && !scope->contains(path, &file)) {
+        throw std::invalid_argument("File resolves outside its source tree: " + path_text(path));
     }
     Sha256 hash;
     std::array<char, 65536> buffer;

@@ -41,6 +41,107 @@ class NativeCLI(unittest.TestCase):
         actual = [(finding["line"], finding["rule"]) for finding in json.loads(result.stdout)["findings"]]
         self.assertEqual(actual, expected)
 
+    def make_link(self, target, link, *, directory=False):
+        if directory and os.name == "nt":
+            import _winapi
+            if hasattr(_winapi, "CreateJunction"):
+                _winapi.CreateJunction(str(target), str(link))
+                # Remove the junction itself before TemporaryDirectory walks the tree.
+                self.addCleanup(link.rmdir)
+                return
+        try:
+            link.symlink_to(target, target_is_directory=directory)
+        except OSError as error:
+            if getattr(error, "winerror", None) == 1314:
+                self.skipTest("Windows file symlink privilege unavailable")
+            raise
+        self.addCleanup(link.unlink)
+
+    def test_lint_prunes_directory_links_and_rejects_outside_scan_roots(self):
+        project, sibling = self.root / "project", self.root / "project-other"
+        src = project / "src"
+        src.mkdir(parents=True)
+        (src / "keep.cpp").write_text("import std;\n", encoding="utf-8")
+        (sibling / "nested").mkdir(parents=True)
+        (sibling / "nested/escape.cpp").write_text("#error outside\n", encoding="utf-8")
+        self.make_link(sibling, src / "out", directory=True)
+        self.assertEqual(invoke("lint", project, "--strict", "--json", expected=0, timeout=5)["files_scanned"], 1)
+
+        config = project / "cppe.toml"
+        for folder in ("src/out", "src/out/nested"):
+            with self.subTest(root=folder):
+                config.write_text(f'[scan]\nroots = ["{folder}"]\n', encoding="utf-8")
+                self.raw("lint", project, "--strict", status=2)
+        config.unlink()
+        self.make_link(src, project / "alias", directory=True)
+        self.assertEqual(invoke("lint", project, "--strict", "--json", expected=0, timeout=5)["files_scanned"], 1)
+        self.make_link(project, src / "back", directory=True)
+        self.assertEqual(invoke("lint", project, "--strict", "--json", expected=0, timeout=5)["files_scanned"], 1)
+
+    def test_lint_file_symlinks_keep_lexical_policy_paths_inside_project(self):
+        project = self.root / "project"
+        src = project / "src"
+        src.mkdir(parents=True)
+        (project / "cppe.toml").write_text(
+            '[scan]\nroots = ["src"]\n[policy]\nallow_preprocessor = ["src/platform.hpp"]\n', encoding="utf-8")
+        target = project / "defs.inc"
+        target.write_text("#define FLAG 1\n", encoding="utf-8")
+        outside = self.root / "outside.cpp"
+        outside.write_text("#error outside\n", encoding="utf-8")
+        self.make_link(target, src / "platform.hpp")
+        self.make_link(target, src / "plain.cpp")
+        self.make_link(outside, src / "escape.cpp")
+        self.make_link(project / "missing", src / "broken.cpp")
+        report = json.loads(self.raw("lint", project, "--strict", "--json", status=1).stdout)
+        self.assertEqual(report["files_scanned"], 2)
+        self.assertEqual(report["boundaries"], ["src/platform.hpp"])
+        self.assertEqual([(f["path"], f["rule"]) for f in report["findings"]], [("src/plain.cpp", "CPPE001")])
+
+    def test_redirected_skill_destination_is_rejected_before_creation(self):
+        project, sibling = self.root / "project", self.root / "project-other"
+        project.mkdir()
+        sibling.mkdir()
+        self.make_link(sibling, project / ".agents", directory=True)
+        result = self.raw("install", "--project", project, "--agent", "codex", status=2)
+        self.assertIn(b"outside", result.stderr)
+        self.assertFalse(any(sibling.iterdir()))
+
+    def test_benchmark_rejects_directory_aliases_before_build(self):
+        project = self.root / "project"
+        self.raw("asm", "example", project, status=0)
+        sibling = self.root / "project-other"
+        sibling.mkdir()
+        (sibling / "extra.cpp").write_text("import std;\n", encoding="utf-8")
+        self.make_link(sibling, project / "src/outside", directory=True)
+        for action in ("bench", "sweep"):
+            result = self.raw("asm", action, project, "--cxx", "unused-compiler", status=2)
+            self.assertIn(b"self-contained benchmark input", result.stderr)
+        self.assertFalse((project / "build").exists())
+
+    def test_lint_rejects_external_configuration_link(self):
+        project = self.root / "project"
+        project.mkdir()
+        (project / "main.cpp").write_text("import std;\n", encoding="utf-8")
+        config = self.root / "other.toml"
+        config.write_bytes(b"\xff")
+        self.make_link(config, project / "cppe.toml")
+        result = self.raw("lint", project, "--strict", status=2)
+        self.assertIn(b"outside its source tree", result.stderr)
+
+    def test_lint_overlapping_roots_unicode_and_ignored_ancestors(self):
+        src = self.root / "src"
+        (src / "étage").mkdir(parents=True)
+        (src / "vendor/nested").mkdir(parents=True)
+        (src / "vendor/nested/ignored.cpp").write_bytes(b"\xff")
+        (src / "étage/π.HPP").write_text("#define FLAG 1\n", encoding="utf-8")
+        (src / "core.CPP").write_text("import std;\n", encoding="utf-8")
+        (self.root / "cppe.toml").write_text(
+            '[scan]\nroots = [".", "src", "src/étage", "src/vendor/nested"]\n'
+            '[policy]\nallow_preprocessor = ["src/étage/?.HPP"]\n', encoding="utf-8")
+        report = invoke("lint", self.root, "--strict", "--json", expected=0, timeout=5)
+        self.assertEqual(report["files_scanned"], 2)
+        self.assertEqual(report["boundaries"], ["src/étage/π.HPP"])
+
     def test_header_imports_and_contextual_identifiers(self):
         self.check_lint(
             "auto f(int import) -> bool { return import < 4; }\n"

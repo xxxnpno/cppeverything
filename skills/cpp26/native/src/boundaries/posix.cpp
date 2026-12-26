@@ -103,11 +103,36 @@ auto environment() -> Environment {
     }
     return result;
 }
+auto environment_value(std::string_view key) -> std::string {
+    const auto value = std::getenv(std::string(key).c_str());
+    return value ? value : "";
+}
 auto environment_name_equal(std::string_view left, std::string_view right) -> bool {
     return left == right;
 }
 auto path_component_equal(const std::filesystem::path& left, const std::filesystem::path& right) -> bool {
     return left == right;
+}
+auto physical_location(const std::filesystem::path& path, const std::ifstream* file)
+    -> std::filesystem::path {
+    if (file) {
+        const auto link = "/proc/self/fd/" + std::to_string(file->native_handle());
+        std::array<char, 512> buffer;
+        const auto count = readlink(link.c_str(), buffer.data(), buffer.size());
+        if (count > 0 && static_cast<std::size_t>(count) < buffer.size() && buffer.front() == '/') {
+            return std::filesystem::path(std::string_view(buffer.data(), static_cast<std::size_t>(count)));
+        }
+        if (count == static_cast<ssize_t>(buffer.size())) {
+            return std::filesystem::read_symlink(link);
+        }
+    }
+    return std::filesystem::canonical(path);
+}
+auto entry_kind(const std::filesystem::directory_entry& entry) -> EntryKind {
+    if (entry.is_regular_file()) {
+        return EntryKind::file;
+    }
+    return !entry.is_symlink() && entry.is_directory() ? EntryKind::directory : EntryKind::skip;
 }
 auto platform_description() -> std::string {
     utsname info{};

@@ -27,9 +27,14 @@ auto create_report(const std::filesystem::path& path, std::string_view contents)
 [[nodiscard]] auto executable_file(const std::filesystem::path& path) -> bool;
 [[nodiscard]] auto native_arguments(int argc, char* argv[]) -> std::vector<std::string>;
 [[nodiscard]] auto environment() -> Environment;
+[[nodiscard]] auto environment_value(std::string_view key) -> std::string;
 [[nodiscard]] auto environment_name_equal(std::string_view left, std::string_view right) -> bool;
 [[nodiscard]] auto path_component_equal(const std::filesystem::path& left, const std::filesystem::path& right)
     -> bool;
+[[nodiscard]] auto physical_location(const std::filesystem::path& path, const std::ifstream* file = nullptr)
+    -> std::filesystem::path;
+enum class EntryKind { file, directory, skip };
+[[nodiscard]] auto entry_kind(const std::filesystem::directory_entry& entry) -> EntryKind;
 [[nodiscard]] auto platform_description() -> std::string;
 [[nodiscard]] auto machine_description() -> std::string;
 [[nodiscard]] auto processor_description() noexcept -> std::string {

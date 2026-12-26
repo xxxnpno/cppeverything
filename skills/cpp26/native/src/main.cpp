@@ -85,13 +85,11 @@ auto context(const Arguments& arguments) -> cppe::Context {
     result.executable = cppe::executable_path();
     std::string requested = arguments.get("--skill-root");
     std::string python = arguments.get("--python");
-    for (const auto& [key, value] : cppe::environment()) {
-        if (requested.empty() && cppe::environment_name_equal(key, "CPPE_SKILL_ROOT")) {
-            requested = value;
-        }
-        if (python.empty() && cppe::environment_name_equal(key, "CPPE_PYTHON")) {
-            python = value;
-        }
+    if (requested.empty()) {
+        requested = cppe::environment_value("CPPE_SKILL_ROOT");
+    }
+    if (python.empty()) {
+        python = cppe::environment_value("CPPE_PYTHON");
     }
     result.python = python.empty() ? (cppe::windows() ? "python" : "python3") : python;
     const auto valid = [](const auto& root) -> bool {
@@ -99,7 +97,7 @@ auto context(const Arguments& arguments) -> cppe::Context {
                cppe::fs::is_regular_file(root / "references/features.json");
     };
     if (!requested.empty()) {
-        result.skill = cppe::resolved(cppe::path_from(requested));
+        result.skill = cppe::path_from(requested);
     } else {
         for (const auto& start : {result.executable.parent_path(), cppe::fs::current_path()}) {
             for (auto root = start; !root.empty();) {

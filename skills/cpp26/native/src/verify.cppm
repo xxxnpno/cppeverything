@@ -135,9 +135,10 @@ auto verify(const Context& context, const fs::path& directory, std::string_view 
         return Json(std::move(report));
     };
     Json stamps = benchmark_inputs ? *benchmark_inputs : Json::object();
+    const SourceTree sources(root);
     for (const auto name : {"cppe.toml", "CMakeLists.txt", "benchmark.cmake"}) {
         if (fs::is_regular_file(root / name) && !stamps.contains(name)) {
-            stamps[name] = file_hash(root / name);
+            stamps[name] = file_hash(root / name, &sources);
         }
     }
     const auto policy = lint(root, &stamps);
@@ -239,7 +240,7 @@ auto verify(const Context& context, const fs::path& directory, std::string_view 
                 }
                 if (passed) {
                     for (const auto& [path, hash] : stamps.items()) {
-                        if (file_hash(root / path_from(path)) != hash.get<std::string>()) {
+                        if (file_hash(root / path_from(path), &sources) != hash.get<std::string>()) {
                             throw std::runtime_error("Input changed during verification: " + path);
                         }
                     }

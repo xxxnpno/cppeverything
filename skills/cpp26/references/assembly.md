@@ -186,7 +186,10 @@ for the defining file, object hash and map hash. Commands are parsed with platfo
 quoting rules. A quoted `"-O0"` can cancel optimization, and opaque compiler
 response files block timing. The sweep copies `src/`,
 `tests/`, `workload.txt`, `benchmark.cmake`, `CMakeLists.txt` and `cppe.toml`.
-Use this self-contained harness or adapt external dependencies first.
+Use ordinary directories under `src/` and `tests/`. A nested directory
+symlink, Windows junction or special file can make a temporary copy differ
+from the source tree, so the benchmark rejects those inputs. Keep the
+harness self-contained or adapt external dependencies first.
 
 A sweep needs at least two distinct source/profile combinations. With
 variants, the default is the project's Release profile. Otherwise the

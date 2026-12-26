@@ -73,10 +73,13 @@ export auto tradeoffs(const Json& trials) -> Json {
 
 auto stage_trial(const fs::path& trial, const fs::path& root, const Json& snapshot, const Variant& variant,
                  const std::string& source, const Strings& flags) -> void {
+    const SourceTree tree(root);
     for (const auto& [name, digest] : snapshot.items()) {
         const auto relative = path_from(name);
         const auto target = trial / relative;
-        const auto bytes = read_bytes(name == source ? variant.file : root / relative);
+        const auto input = root / relative;
+        const auto bytes =
+            name == source && variant.file != input ? read_bytes(variant.file) : tree.require(input);
         if (sha256(bytes) != (name == source ? variant.digest : digest.get<std::string>())) {
             throw std::runtime_error("Input changed while preparing a trial: " + name);
         }

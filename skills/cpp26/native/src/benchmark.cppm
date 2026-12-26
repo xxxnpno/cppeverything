@@ -21,13 +21,22 @@ struct Options {
 };
 
 auto inputs(const fs::path& root) -> Json {
+    const SourceTree tree(root);
     std::vector<fs::path> paths;
     for (const auto name : {"workload.txt", "cppe.toml", "CMakeLists.txt", "benchmark.cmake"}) {
         paths.push_back(root / name);
     }
     for (const auto name : {"src", "tests"}) {
+        if (!tree.contains(root / name)) {
+            throw std::invalid_argument("Benchmark inputs must stay inside the project");
+        }
         for (const auto& entry : fs::recursive_directory_iterator(root / name)) {
-            if (entry.is_regular_file()) {
+            const auto kind = entry_kind(entry);
+            if (kind == EntryKind::skip) {
+                throw std::invalid_argument("Expected a self-contained benchmark input: " +
+                                            path_text(entry.path()));
+            }
+            if (kind == EntryKind::file) {
                 paths.push_back(entry.path());
             }
         }
@@ -35,10 +44,7 @@ auto inputs(const fs::path& root) -> Json {
     std::ranges::sort(paths);
     Json result = Json::object();
     for (const auto& path : paths) {
-        if (!within(path, root)) {
-            throw std::invalid_argument("Benchmark inputs must stay inside the project");
-        }
-        result[path_text(path.lexically_relative(root))] = file_hash(path);
+        result[path_text(path.lexically_relative(root))] = file_hash(path, &tree);
     }
     return result;
 }

@@ -5,25 +5,24 @@ import cppe.catalog;
 
 export namespace cppe {
 auto copy_tree(const fs::path& source, const fs::path& destination) -> void {
+    const SourceTree tree(source);
     constexpr std::array<std::string_view, 5> excluded{"__pycache__", "build", "gcm.cache", ".git", ".venv"};
     for (auto iterator = fs::recursive_directory_iterator(source);
          iterator != fs::recursive_directory_iterator{}; ++iterator) {
         const auto& entry = *iterator;
         const auto name = path_text(entry.path().filename());
-        if (std::ranges::find(excluded, name) != excluded.end()) {
-            if (entry.is_directory()) {
-                iterator.disable_recursion_pending();
-            }
+        if (std::ranges::contains(excluded, name)) {
+            iterator.disable_recursion_pending();
             continue;
         }
-        if (!entry.is_regular_file() || entry.path().extension() == ".pyc") {
+        const auto kind = entry_kind(entry);
+        if (kind == EntryKind::directory) {
             continue;
         }
-        if (!within(entry.path(), source)) {
-            throw std::invalid_argument("Distribution asset resolves outside its source: " +
-                                        path_text(entry.path()));
+        iterator.disable_recursion_pending();
+        if (kind == EntryKind::file && entry.path().extension() != ".pyc") {
+            write_bytes(destination / entry.path().lexically_relative(source), tree.require(entry.path()));
         }
-        write_bytes(destination / entry.path().lexically_relative(source), read_bytes(entry.path()));
     }
 }
 auto install_skill(const Context& context, const fs::path& project, std::string_view agent) -> fs::path {
@@ -39,7 +38,7 @@ auto install_skill(const Context& context, const fs::path& project, std::string_
         throw std::invalid_argument(
             "Skill already exists; inspect/remove it explicitly before reinstalling: " + path_text(target));
     }
-    if (within(root, context.skill)) {
+    if (SourceTree(context.skill).contains(root)) {
         throw std::invalid_argument("Cannot install a skill into its own distribution tree");
     }
     if (!within(target, root)) {
@@ -67,11 +66,19 @@ auto init_project(const Context& context, const fs::path& destination, std::stri
         throw std::invalid_argument("Destination must be empty; no files were changed: " + path_text(root));
     }
     const auto starter = context.skill / "assets/starter";
+    const SourceTree tree(context.skill);
+    if (!tree.contains(starter)) {
+        throw std::invalid_argument("Starter resolves outside the skill");
+    }
     std::map<fs::path, std::string> content;
     for (const auto& file : fs::recursive_directory_iterator(starter)) {
-        if (file.is_regular_file()) {
+        const auto kind = entry_kind(file);
+        if (kind == EntryKind::skip) {
+            throw std::invalid_argument("Unexpected link or special file in the starter");
+        }
+        if (kind == EntryKind::file) {
             content[file.path().lexically_relative(starter)] =
-                replace_all(read_text(file.path()), "cppe_demo", name);
+                replace_all(normalize_text(tree.require(file.path())), "cppe_demo", name);
         }
     }
     // Alternate scaffolds provide their own interface, body, driver and behavior tests.

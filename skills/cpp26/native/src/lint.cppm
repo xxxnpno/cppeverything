@@ -434,7 +434,8 @@ auto lint(const fs::path& directory, Json* fingerprints = nullptr) -> Json {
     if (!fs::is_directory(root)) {
         throw std::invalid_argument("Project directory does not exist: " + path_text(root));
     }
-    const auto settings = config(root);
+    const SourceTree tree(root);
+    const auto settings = config(root, tree);
     const auto policy = settings.value("policy", Json::object());
     const auto scan = settings.value("scan", Json::object());
     if (!policy.is_object() || !scan.is_object()) {
@@ -460,39 +461,50 @@ auto lint(const fs::path& directory, Json* fingerprints = nullptr) -> Json {
     std::set<fs::path> files;
     for (const auto& value : roots.as_array()) {
         const auto folder = resolved(root / path_from(value.get<std::string>()));
-        if (!within_resolved(folder, root) || !fs::is_directory(folder)) {
+        if (!within_resolved(folder, root) || !fs::is_directory(folder) || !tree.contains(folder)) {
             throw std::invalid_argument("Scan directory must exist inside the project: " +
                                         value.get<std::string>());
+        }
+        // Check the configured prefix once. Prune ignored directory names
+        // during descent instead of rechecking every ancestor for each file.
+        if (std::ranges::any_of(folder.lexically_relative(root), [&](const auto& component) {
+                return ignored.contains(path_text(component));
+            })) {
+            continue;
         }
         for (auto iterator = fs::recursive_directory_iterator(folder);
              iterator != fs::recursive_directory_iterator{}; ++iterator) {
             const auto& file = *iterator;
-            const auto relative = file.path().lexically_relative(root);
-            const bool skip = std::ranges::any_of(relative, [&](const auto& component) -> bool {
-                return ignored.contains(path_text(component));
-            });
-            if (skip) {
-                if (file.is_directory()) {
-                    iterator.disable_recursion_pending();
-                }
+            if (ignored.contains(path_text(file.path().filename()))) {
+                iterator.disable_recursion_pending();
                 continue;
             }
-            if (file.is_regular_file() && suffixes.contains(lower(path_text(file.path().extension()))) &&
-                within_resolved(resolved(file.path()), root)) {
+            const auto kind = entry_kind(file);
+            if (kind == EntryKind::directory) {
+                continue;
+            }
+            iterator.disable_recursion_pending();
+            if (kind == EntryKind::file && suffixes.contains(lower(path_text(file.path().extension())))) {
                 files.insert(file.path());
             }
         }
     }
     Json findings = Json::array(), boundaries = Json::array();
-    bool ok = !files.empty();
+    bool ok = true;
+    std::size_t scanned{};
     for (const auto& file : files) {
+        auto content = tree.read(file);
+        if (!content) {
+            continue;
+        }
+        ++scanned;
         const auto path = path_text(file.lexically_relative(root));
         const bool allowed = std::ranges::any_of(
             boundaries_config, [&](const auto& pattern) -> bool { return glob_match(path, pattern); });
         if (allowed) {
             boundaries.push_back(path);
         }
-        auto bytes = read_bytes(file);
+        auto& bytes = *content;
         if (fingerprints) {
             const auto digest = sha256(bytes);
             if (const auto previous = fingerprints->find(path); previous && *previous != Json(digest)) {
@@ -508,9 +520,9 @@ auto lint(const fs::path& directory, Json* fingerprints = nullptr) -> Json {
         }
     }
     return {{"schema_version", 1},
-            {"files_scanned", files.size()},
+            {"files_scanned", scanned},
             {"boundaries", std::move(boundaries)},
             {"findings", std::move(findings)},
-            {"ok", ok}};
+            {"ok", ok && scanned != 0}};
 }
 }
