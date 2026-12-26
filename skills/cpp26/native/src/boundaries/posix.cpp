@@ -69,6 +69,19 @@ auto create_report(const std::filesystem::path& path, std::string_view contents)
         throw std::runtime_error("Failed closing report: " + path.string());
     }
 }
+auto install_report(const std::filesystem::path& staged, const std::filesystem::path& path,
+                    bool replace_existing) noexcept -> std::error_code {
+    std::error_code error;
+    if (replace_existing) {
+        std::filesystem::rename(staged, path, error);
+    } else {
+        std::filesystem::create_hard_link(staged, path, error);
+        if (!error) {
+            std::filesystem::remove(staged, error);
+        }
+    }
+    return error;
+}
 auto executable_file(const std::filesystem::path& path) -> bool {
     return std::filesystem::is_regular_file(path) && access(path.c_str(), X_OK) == 0;
 }

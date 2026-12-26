@@ -40,6 +40,7 @@ auto check_build_destination(const fs::path& build, const fs::path& target) -> v
 // project, but never treat an arbitrary file at the requested path as ours.
 class BuildReports {
     fs::path directory_;
+    bool disposable_;
     std::map<std::string, std::string, std::less<>> expected_;
 
     static auto single_file(const fs::path& file) -> bool {
@@ -76,60 +77,83 @@ class BuildReports {
         });
     }
 
+    static auto install(const fs::path& staged, const fs::path& path, const std::string* previous,
+                        std::string_view bytes) -> void {
+        std::error_code error;
+        int attempts{}, waited{};
+        // A Windows reader can deny delete sharing. Give it up to 2.63 s
+        // without ever relaxing ownership checks or enabling replacement.
+        for (const int delay : {0, 10, 20, 40, 80, 160, 320, 400, 400, 400, 400, 400}) {
+            if (delay) {
+                std::this_thread::sleep_for(std::chrono::milliseconds{delay});
+                waited += delay;
+                require_unchanged(staged, sha256(bytes));
+            }
+            if (previous) {
+                require_unchanged(path, *previous);
+            }
+            ++attempts;
+            error = install_report(staged, path, previous != nullptr);
+            if (!error) {
+                return;
+            }
+            if (!windows() ||
+                (error != std::errc::permission_denied && error != std::errc::device_or_resource_busy)) {
+                break;
+            }
+        }
+        if (!previous && !windows() && !fs::exists(path) && !fs::is_symlink(path)) {
+            // Filesystems without hard links can still create exclusively.
+            create_report(path, bytes);
+            fs::remove(staged);
+            return;
+        }
+        const auto phase = previous ? "replacement" : "first publication";
+        throw fs::filesystem_error(
+            std::string("Cannot update build report (") + phase + ", " + std::to_string(attempts) +
+                (attempts == 1 ? " attempt, " : " attempts, ") + std::to_string(waited) +
+                " ms retry delay, " + error.category().name() + " " + std::to_string(error.value()) + ")",
+            path, error);
+    }
+
     auto write(std::string_view name, std::string_view bytes) -> void {
         const auto path = directory_ / name;
         fs::create_directories(directory_);
         const auto saved = expected_.find(name);
         const auto digest = sha256(bytes);
-        if (saved != expected_.end()) {
-            require_unchanged(path, saved->second);
-            if (saved->second == digest) {
-                return;
-            }
+        const auto previous = saved == expected_.end() ? nullptr : &saved->second;
+        if (previous && *previous == digest) {
+            require_unchanged(path, *previous);
+            return;
         }
-        // Replace a directory entry only after a complete write. For a first
-        // publication, a hard link gives no-replace semantics on NTFS and POSIX.
-        const auto temp = directory_ / (std::string(name) + "." + hex(std::random_device{}(), 8) + ".tmp");
-        create_report(temp, bytes);
-        std::error_code error;
-        if (saved == expected_.end()) {
-            fs::create_hard_link(temp, path, error);
+        if (disposable_) {
+            // A private, single-use build needs each file exactly once.
+            create_report(path, bytes);
         } else {
-            fs::rename(temp, path, error);
-            // A Windows reader may briefly deny delete sharing. Limit the wait
-            // to 630 ms and revalidate both files after every pause.
+            const auto temp =
+                directory_ / (std::string(name) + "." + hex(std::random_device{}(), 8) + ".tmp");
+            create_report(temp, bytes);
             try {
-                for (auto delay = 10; error && windows() && delay <= 320; delay *= 2) {
-                    if (error != std::errc::permission_denied &&
-                        error != std::errc::device_or_resource_busy) {
-                        break;
-                    }
-                    std::this_thread::sleep_for(std::chrono::milliseconds{delay});
-                    require_unchanged(path, saved->second);
-                    require_unchanged(temp, digest);
-                    fs::rename(temp, path, error);
-                }
+                install(temp, path, previous, bytes);
             } catch (...) {
                 std::error_code ignored;
                 fs::remove(temp, ignored);
                 throw;
             }
         }
-        if (error || saved == expected_.end()) {
-            std::error_code ignored;
-            fs::remove(temp, ignored);
-        }
-        if (error && saved == expected_.end() && !fs::exists(path) && !fs::is_symlink(path)) {
-            // Filesystems without hard links still support exclusive creation.
-            create_report(path, bytes);
-        } else if (error) {
-            throw fs::filesystem_error("Cannot update build report", path, error);
-        }
         expected_[std::string(name)] = digest;
     }
 
 public:
-    BuildReports(const fs::path& root, const fs::path& build) : directory_(build) {
+    BuildReports(const fs::path& root, const fs::path& build, const TemporaryDirectory* scratch = nullptr)
+        : directory_(build), disposable_(scratch != nullptr) {
+        if (scratch) {
+            if (!within(root, scratch->path()) || !within(build, root) || fs::exists(build)) {
+                throw std::invalid_argument(
+                    "A disposable build must be new and inside its temporary project");
+            }
+            return;
+        }
         Json previous;
         for (const std::string_view name : managed_reports) {
             const auto file = build / name;
@@ -166,7 +190,7 @@ public:
         }
     }
 
-    auto checkpoint(Json& report) -> void {
+    auto save(Json& report) -> void {
         Json tracked = Json::object();
         for (const auto& [name, digest] : expected_) {
             if (name != "verification.json") {
@@ -177,7 +201,17 @@ public:
         write("verification.json", report.dump(2) + "\n");
     }
 
+    auto checkpoint(Json& report) -> void {
+        if (!disposable_) {
+            save(report);
+        }
+    }
+
     auto publish(Json& report, std::string_view name, std::string_view contents) -> void {
+        if (disposable_) {
+            write(name, contents);
+            return;
+        }
         // If interrupted during publication, either the recorded old file or
         // the intended replacement is valid. Other contents remain protected.
         report["pending_report"] = Json{{std::string(name), sha256(contents)}};

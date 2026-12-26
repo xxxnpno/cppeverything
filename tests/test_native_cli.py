@@ -267,7 +267,11 @@ class NativeCLI(unittest.TestCase):
                             child.kill()
                             self.fail("Report replacement never started")
                         time.sleep(0.002)
+                    if case == "brief":
+                        # Keep the handle past the previous 630 ms retry window.
+                        time.sleep(0.82)
                     if case == "edited":
+                        time.sleep(0.05)
                         held.write(b"user changes")
                         held.truncate()
                     if case != "persistent":
@@ -284,7 +288,8 @@ class NativeCLI(unittest.TestCase):
                         self.assertIn(b"Refusing to overwrite", err)
                         self.assertEqual(report.read_bytes(), b"user changes")
                     else:
-                        self.assertIn(b"Cannot update build report", err)
+                        self.assertIn(b"Cannot update build report (replacement", err)
+                        self.assertIn(b"retry delay", err)
                         self.assertEqual(report.read_bytes(), before)
 
     def test_build_report_retry_with_trailing_separator(self):

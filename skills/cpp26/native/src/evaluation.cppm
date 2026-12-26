@@ -246,7 +246,8 @@ export auto evaluate(const Context& context, const Task& task, const fs::path& c
         report["error"] = "The ASan/UBSan grader profile requires Linux GCC.";
         return report;
     }
-    auto proof = verify(context, root, compiler, build_type, sanitize, std::nullopt, timeout, log);
+    auto proof = verify(context, root, compiler, build_type, sanitize, std::nullopt, timeout, log, nullptr,
+                        &temporary);
     if (proof.at("ok").get<bool>()) {
         const auto executable =
             path_from(proof.at("build_dir").get<std::string>()) / (windows() ? "candidate.exe" : "candidate");

@@ -321,7 +321,8 @@ auto kernel_address(const Json& function) -> std::uint64_t {
     return assembly::unsigned_number(std::string_view(address).substr(2), 16);
 }
 
-auto prepare(const Context& context, const fs::path& project, const Options& options) -> Json {
+auto prepare(const Context& context, const fs::path& project, const Options& options,
+             const TemporaryDirectory* scratch = nullptr) -> Json {
     validate_schedule(options.runs, options.warmup);
     const auto root = resolved(project);
     const auto before = inputs(root);
@@ -354,7 +355,7 @@ auto prepare(const Context& context, const fs::path& project, const Options& opt
         result["status"] = "failed";
     };
     result["verification"] = verify(context, root, options.compiler, "Release", false, options.build,
-                                    options.timeout, std::nullopt, &before);
+                                    options.timeout, std::nullopt, &before, scratch);
     const auto& proof = result.at("verification");
     if (!proof.at("ok").get<bool>()) {
         for (const auto& stage : proof.at("stages").as_array()) {

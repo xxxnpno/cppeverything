@@ -1,5 +1,6 @@
 import std;
 import cppe.common;
+import cppe.reports;
 import cppe.assembly;
 import cppe.mca;
 import cppe.benchmark;
@@ -415,6 +416,43 @@ auto instructions() -> void {
             "Escape strings from disassembly and project data");
 }
 
+auto report_lifetime() -> void {
+    cppe::TemporaryDirectory temporary("cppe-reports-");
+    const auto root = temporary.path() / "project";
+    const auto build = root / "build" / "release";
+    const auto proof = build / "verification.json";
+    std::filesystem::create_directory(root);
+    auto report = Json::object();
+    cppe::BuildReports files(root, build, &temporary);
+    files.publish(report, "capabilities.json", "{}");
+    files.checkpoint(report);
+    require(!std::filesystem::exists(proof) && cppe::read_bytes(build / "capabilities.json") == "{}",
+            "A disposable build skips intermediate receipts but keeps its compiler record");
+    files.save(report);
+    require(cppe::read_json(proof) == report &&
+                report.at("managed_reports").at("capabilities.json").get<std::string>() == cppe::sha256("{}"),
+            "A disposable build writes one final receipt with the evidence hashes");
+    rejects([&] { cppe::BuildReports again(root, build, &temporary); },
+            "Never reuse a previous disposable build");
+    rejects([&] { cppe::BuildReports outside(root, temporary.path() / "other", &temporary); },
+            "A disposable build stays inside the temporary project");
+    cppe::TemporaryDirectory unrelated("cppe-elsewhere-");
+    rejects([&] { cppe::BuildReports wrong(root, root / "outside", &unrelated); },
+            "A disposable project must belong to this temporary directory");
+    const auto other = root / "retained";
+    cppe::BuildReports retained(root, other);
+    retained.checkpoint(report);
+    require(cppe::read_json(other / "verification.json") == report,
+            "Persistent builds keep their recovery checkpoints");
+    const auto owned = other / "user.json";
+    const auto staged = other / "new.json";
+    cppe::create_report(owned, "existing");
+    cppe::create_report(staged, "proposed");
+    require(cppe::install_report(staged, owned, false) && cppe::read_bytes(owned) == "existing" &&
+                cppe::read_bytes(staged) == "proposed",
+            "First publication never replaces a competing destination");
+}
+
 auto instruction_diffs() -> void {
     using cppe::Strings;
     const auto small =
@@ -726,6 +764,7 @@ auto main() -> int {
         control_flow();
         repeated_strings();
         instructions();
+        report_lifetime();
         instruction_diffs();
         timings();
         flags();

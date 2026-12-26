@@ -24,6 +24,7 @@
   Windows junctions that would redirect an installation outside the project.
 - Protect explicit output files and record ownership of build reports.
   Retry brief Windows sharing conflicts after checking for concurrent edits.
+  Save a single final verification in fresh temporary sweeps and grader builds.
   **Upgrade** with a fresh `--build-dir` if an older tree has an untracked
   `ctest.xml`. Verification leaves those results intact.
 

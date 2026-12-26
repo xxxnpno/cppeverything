@@ -112,6 +112,15 @@ auto create_report(const std::filesystem::path& path, std::string_view contents)
         contents.remove_prefix(written);
     }
 }
+auto install_report(const std::filesystem::path& staged, const std::filesystem::path& path,
+                    bool replace_existing) noexcept -> std::error_code {
+    // Both names are in one directory. Keep the native sharing error and
+    // never allow an existing destination to be replaced on first use.
+    if (MoveFileExW(staged.c_str(), path.c_str(), replace_existing ? MOVEFILE_REPLACE_EXISTING : 0)) {
+        return {};
+    }
+    return {static_cast<int>(GetLastError()), std::system_category()};
+}
 auto executable_file(const std::filesystem::path& path) -> bool {
     return std::filesystem::is_regular_file(path);
 }

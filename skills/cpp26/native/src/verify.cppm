@@ -76,7 +76,8 @@ auto same_profile(Json saved, const Json& current) -> bool {
 auto verify(const Context& context, const fs::path& directory, std::string_view compiler = "g++",
             std::string_view build_type = "Debug", bool sanitize = false,
             const std::optional<fs::path>& build_directory = std::nullopt, double timeout = 300,
-            const std::optional<Log>& log = std::nullopt, const Json* benchmark_inputs = nullptr) -> Json {
+            const std::optional<Log>& log = std::nullopt, const Json* benchmark_inputs = nullptr,
+            const TemporaryDirectory* scratch = nullptr) -> Json {
     const auto root = resolved(directory);
     if (!fs::is_directory(root)) {
         throw std::invalid_argument("Project directory does not exist: " + path_text(root));
@@ -85,7 +86,7 @@ auto verify(const Context& context, const fs::path& directory, std::string_view 
         throw std::invalid_argument("Build type must be Debug or Release");
     }
     const auto build = build_folder(root, build_type, sanitize, build_directory);
-    BuildReports files(root, build);
+    BuildReports files(root, build, scratch);
     Json report{{"schema_version", 1},
                 {"kind", "verification"},
                 {"project", path_text(root)},
@@ -131,7 +132,7 @@ auto verify(const Context& context, const fs::path& directory, std::string_view 
             }
         }
         report["seconds"] = std::round(seconds_since(started) * 1000) / 1000;
-        files.checkpoint(report);
+        files.save(report);
         return Json(std::move(report));
     };
     Json stamps = benchmark_inputs ? *benchmark_inputs : Json::object();
@@ -196,7 +197,7 @@ auto verify(const Context& context, const fs::path& directory, std::string_view 
     files.publish(report, "cppe-profile.json", profile.dump(2) + "\n");
     stage("build-profile", true, profile);
     report["clean_first"] = clean;
-    // Leave an unsuccessful record even if this process stops partway through a build.
+    // In a reusable tree leave an unsuccessful record if this process stops during the build.
     files.checkpoint(report);
     Strings build_command{"cmake", "--build", path_text(build), "--parallel", "2"};
     if (clean) {

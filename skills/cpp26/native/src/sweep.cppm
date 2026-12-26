@@ -143,7 +143,7 @@ export auto sweep(const Context& context, const fs::path& project, Options optio
             const auto path = directory(trials.size());
             options.profile_flags = profile_flags(profile);
             stage_trial(path, root, before, variant, source, options.profile_flags);
-            auto result = prepare(context, path, options);
+            auto result = prepare(context, path, options, &workspace);
             if (result.at("status").get<std::string>() == "ready") {
                 ready.push_back(trials.size());
             }

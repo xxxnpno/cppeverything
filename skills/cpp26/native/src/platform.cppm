@@ -23,6 +23,8 @@ struct Observation {
 [[nodiscard]] auto windows() noexcept -> bool;
 [[nodiscard]] auto configure_binary_io() noexcept -> bool;
 auto create_report(const std::filesystem::path& path, std::string_view contents) -> void;
+[[nodiscard]] auto install_report(const std::filesystem::path& staged, const std::filesystem::path& path,
+                                  bool replace_existing) noexcept -> std::error_code;
 [[nodiscard]] auto executable_path() -> std::filesystem::path;
 [[nodiscard]] auto executable_file(const std::filesystem::path& path) -> bool;
 [[nodiscard]] auto native_arguments(int argc, char* argv[]) -> std::vector<std::string>;
