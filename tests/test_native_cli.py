@@ -35,6 +35,44 @@ class NativeCLI(unittest.TestCase):
         self.assertEqual(result.returncode, status, (args, result.stderr[:1000], result.stdout[:1000]))
         return result
 
+    def check_lint(self, source, expected):
+        (self.root / "sample.cpp").write_text(source, encoding="utf-8", newline="\n")
+        result = self.raw("lint", self.root, "--strict", "--json", status=1 if expected else 0)
+        actual = [(finding["line"], finding["rule"]) for finding in json.loads(result.stdout)["findings"]]
+        self.assertEqual(actual, expected)
+
+    def test_header_imports_and_contextual_identifiers(self):
+        self.check_lint(
+            "auto f(int import) -> bool { return import < 4; }\n"
+            "struct Parser { template<class Element> static auto import() -> int; };\n"
+            "auto k = Parser::import<int>(); auto fn = Parser::import<int>;\n"
+            "struct Intervals { int free{}; };\n", [])
+        self.check_lint(
+            "export /* gap */\nimport /* gap */ <vector>;\n"
+            'import /* gap */ "data.hpp";\n'
+            "im\\ \t\nport\n<project/header.hpp> [[deprecated]];\n",
+            [(1, "CPPE007"), (3, "CPPE007"), (4, "CPPE007")])
+
+    def test_character_literals_adjacent_to_keywords_do_not_hide_code(self):
+        self.check_lint(
+            """auto q() -> char { return'"'; } auto p = new int; auto s = "x";\n"""
+            """auto r() -> char { return'"'; } _Pragma("GCC diagnostic push")\n"""
+            "auto binary = 0b1'0'1; auto hex = 0xAB'CD'EF; auto n = 1'000'000;\n"
+            "auto fraction = 0xA.B'CDp2; auto c = u8'X'; auto d = '\\'';\n"
+            "  \\\n#define BAD 1\n",
+            [(1, "CPPE004"), (2, "CPPE001"), (6, "CPPE001")])
+
+    def test_policy_inside_template_defaults_and_global_qualifications(self):
+        for comparison in ("1 < 2", "3 > 2"):
+            with self.subTest(comparison=comparison):
+                self.check_lint(
+                    f"template<bool Enabled = ({comparison}), class T = int> struct Test {{}};\n",
+                    [(1, "CPPE009")])
+        self.check_lint(
+            "using namespace /* gap */ ::std;\n"
+            "auto release = &std::free;\n",
+            [(1, "CPPE003"), (2, "CPPE004")])
+
     def test_explicit_reports_never_overwrite_an_existing_file(self):
         project = self.root / "uncreated"
         report = self.root / "notes.cpp"

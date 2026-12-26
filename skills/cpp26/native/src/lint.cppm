@@ -67,6 +67,24 @@ auto sanitize_source(std::string_view source, bool keep_strings = false) -> Lexe
         result.starts.push_back(code.size() + (line - begin));
     }
     code.append(source.substr(begin));
+    const auto digit_separator = [&](std::size_t mark) {
+        if (!word_byte(code[mark + 1])) {
+            return false;
+        }
+        // A character literal can directly follow a keyword, as in return'"'.
+        // Inspect only the preceding chunk of a number, including hex fractions.
+        auto first = mark;
+        while (first && (word_byte(code[first - 1]) || code[first - 1] == '.')) {
+            --first;
+        }
+        if (first && code[first - 1] == '\'') {
+            return true;
+        }
+        if (code[first] == '.') {
+            ++first;
+        }
+        return code[first] >= '0' && code[first] <= '9';
+    };
     const auto mask = [&](std::size_t start, std::size_t end) -> void {
         for (auto index = start; index < end; ++index) {
             if (code[index] != '\n') {
@@ -126,8 +144,7 @@ auto sanitize_source(std::string_view source, bool keep_strings = false) -> Lexe
                 }
             }
         }
-        if (code[quote] == '"' || (code[quote] == '\'' && (start == 0 || (!word_byte(code[start - 1]) &&
-                                                                          code[start - 1] != '\'')))) {
+        if (code[quote] == '"' || (code[quote] == '\'' && (quote != start || !digit_separator(quote)))) {
             const auto delimiter = code[quote];
             std::size_t end = quote + 1;
             for (; end < code.size(); ++end) {
@@ -279,8 +296,36 @@ auto check_source(std::string_view path, std::string_view source, bool allowed =
     const auto offset = [&](std::size_t index) {
         return static_cast<std::size_t>(tokens[index].data() - code.data());
     };
+    const auto header_import = [&](std::size_t index) {
+        // 'import' can also name an ordinary variable or a function template.
+        const auto first = index && at(index - 1) == "export" ? index - 1 : index;
+        if (first && at(first - 1) != ";" && at(first - 1) != "}") {
+            const auto prior = offset(first - 1);
+            if (!std::string_view(code.data() + prior, offset(first) - prior).contains('\n')) {
+                return false;
+            }
+        }
+        // Quoted header names retain their opening quote after masking.
+        if (at(index + 1) == "\"") {
+            return true;
+        }
+        if (at(index + 1) != "<") {
+            return false;
+        }
+        for (auto end = index + 2; end < tokens.size(); ++end) {
+            const auto part = at(end);
+            if (part == ">") {
+                return end != index + 2 && (at(end + 1) == ";" || (at(end + 1) == "[" && at(end + 2) == "["));
+            }
+            if (part == ";" || part == "<" || part == "{" || part == "}") {
+                break;
+            }
+        }
+        return false;
+    };
     bool exported{};
     std::vector<std::size_t> angles;
+    std::size_t grouped{};
     for (std::size_t i{}; i < tokens.size(); ++i) {
         const auto word = tokens[i];
         const auto position = offset(i);
@@ -291,16 +336,21 @@ auto check_source(std::string_view path, std::string_view source, bool allowed =
                 --start;
             }
             if (!start || code[start - 1] == '\n') {
-                add(start, "CPPE001", "error",
+                add(position, "CPPE001", "error",
                     "Preprocessor directive in application code; use modules/constexpr or an explicit "
                     "platform boundary.");
             }
         } else if (!allowed && word == "_Pragma" && at(i + 1) == "(") {
             add(position, "CPPE001", "error", "Isolate _Pragma in an explicit platform boundary.");
-        } else if (word == "using" && at(i + 1) == "namespace" && at(i + 2) == "std" && at(i + 3) == ";") {
-            add(position, "CPPE003", "warning", "Keep std names qualified, especially in module interfaces.");
-        } else if (word == "new" || (word == "delete" && previous != "=") || word == "malloc" ||
-                   word == "calloc" || word == "realloc" || word == "free") {
+        } else if (word == "using" && at(i + 1) == "namespace") {
+            const auto name = i + (at(i + 2) == "::" ? 3 : 2);
+            if (at(name) == "std" && at(name + 1) == ";") {
+                add(position, "CPPE003", "warning",
+                    "Keep std names qualified, especially in module interfaces.");
+            }
+        } else if (word == "new" || (word == "delete" && previous != "=") ||
+                   ((word == "malloc" || word == "calloc" || word == "realloc" || word == "free") &&
+                    (at(i + 1) == "(" || previous == "::" || previous == "&" || previous == "="))) {
             add(position, "CPPE004", "warning",
                 "Review manual allocation/ownership; prefer values, containers and RAII. Placement new may "
                 "be intentional.");
@@ -322,7 +372,7 @@ auto check_source(std::string_view path, std::string_view source, bool allowed =
         } else if (word == "reinterpret_cast" && at(i + 1) == "<") {
             add(position, "CPPE006", "warning",
                 "Review representation, alignment and lifetime; isolate low-level boundaries.");
-        } else if (word == "import" && (at(i + 1) == "<" || at(i + 1) == "\"")) {
+        } else if (word == "import" && header_import(i)) {
             add(previous == "export" ? offset(i - 1) : position, "CPPE007", "error",
                 "Use import std or a named module; this CMake profile does not support header units.");
         } else if (word == "export" && at(i + 1) == "module" && identifier(at(i + 2))) {
@@ -332,9 +382,13 @@ auto check_source(std::string_view path, std::string_view source, bool allowed =
                 "Use the project convention auto main(...) -> int; int remains the required result type.");
         } else if (word == "NULL") {
             add(position, "CPPE012", "warning", "Use nullptr for a null pointer value in new C++ code.");
-        } else if (word == "<" && (previous == "template" || !angles.empty())) {
+        } else if (!angles.empty() && (word == "(" || word == "[" || word == "{")) {
+            ++grouped;
+        } else if (grouped && (word == ")" || word == "]" || word == "}")) {
+            --grouped;
+        } else if (!grouped && word == "<" && (previous == "template" || !angles.empty())) {
             angles.push_back(i);
-        } else if (word == ">" && !angles.empty()) {
+        } else if (!grouped && word == ">" && !angles.empty()) {
             const auto start = angles.back();
             angles.pop_back();
             if (!angles.empty()) {
