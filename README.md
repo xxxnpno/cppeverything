@@ -25,7 +25,7 @@ against the selected compiler.
 
 The CLI is itself a C++26 module project. We used the plugin to verify its
 own build, inspect its linter and time the old and new binaries on identical
-inputs. The [tokenizer study](docs/tokenizer-study.md) shows what changed in
+inputs. The [0.7.0 tokenizer study](docs/tokenizer-study.md) shows what changed in
 the linked code, how the complete command performed and how to repeat the
 experiment. The [earlier study](docs/assembly-study.md) covers checked
 addition and the original linter rewrite.

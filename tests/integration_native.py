@@ -9,6 +9,7 @@ import re
 import shutil
 import sys
 import tempfile
+import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tests/oracle"))
@@ -77,6 +78,33 @@ def exercise(project, compiler, sanitize):
         record(name + "-c-abi-cpp-corpus", "passed", comparison["status"], comparison)
         if not comparison["ok"]:
             return records
+        if name == "debug":
+            # Preserve size and mtime so only content distinguishes this valid C mutation.
+            consumer = project / "tests/c_consumer.c"
+            original = consumer.read_bytes()
+            stamp = consumer.stat()
+            check = b"cppe_ledger_abi_version() != 1"
+            if original.count(check) != 1:
+                raise ValueError("C consumer version mutation no longer applies")
+            try:
+                consumer.write_bytes(original.replace(check, b"cppe_ledger_abi_version() != 2"))
+                os.utime(consumer, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
+                changed = verify(project, compiler, mode)
+                rejected = (not changed["ok"] and changed.get("clean_first") is True
+                            and changed["inputs_sha256"] != proof["inputs_sha256"]
+                            and changed.get("tests", {}).get("failures") == 1
+                            and ET.parse(project / "build/debug/ctest.xml").find(
+                                "./testcase[@name='native_c_consumer']/failure") is not None)
+                record("same-mtime-c-consumer-rejected", True, rejected, changed)
+            finally:
+                consumer.write_bytes(original)
+                os.utime(consumer, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
+            restored = verify(project, compiler, mode)
+            recovered = (restored["ok"] and restored.get("clean_first") is True
+                         and restored["inputs_sha256"] == proof["inputs_sha256"])
+            record("restored-c-consumer-verified", True, recovered, restored)
+            if not (rejected and recovered):
+                return records
     inventory = exported_symbols(project, proof["capabilities"]["compiler"])
     record("native-export-inventory", True, inventory["ok"], inventory)
     # A mixed C/C++ build must apply experimental C++ flags only to C++ sources.

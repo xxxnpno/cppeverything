@@ -201,6 +201,56 @@ class NativeCLI(unittest.TestCase):
         output = self.raw("features", "checked_add", "--output", fresh, "--json", status=0)
         self.assertEqual(json.loads(output.stdout), json.loads(fresh.read_bytes()))
 
+    def test_verify_hashes_build_inputs_without_linting_them_or_its_output(self):
+        project = self.root / "project"
+        build = project / "src/out"
+        for folder in ("src", "tests", "cmake"):
+            (project / folder).mkdir(parents=True)
+        (project / "cppe.toml").write_text('[scan]\nroots = ["src", "tests"]\n', encoding="utf-8")
+        (project / "src/blocked.cpp").write_text("#error blocked\n", encoding="utf-8")
+        inputs = ("tests/c_consumer.c", "src/ledger.def", "src/exports.map",
+                  "src/options.cmake", "src/CMakeLists.txt", "cmake/native.cmake")
+        contents = b"#define RAW 1\n\xff"
+        for name in inputs:
+            (project / name).write_bytes(contents)
+        lint = json.loads(self.raw("lint", project, "--strict", "--json", status=1).stdout)
+        self.assertEqual(lint["files_scanned"], 1)
+        self.assertEqual([finding["rule"] for finding in lint["findings"]], ["CPPE001"])
+
+        def fingerprint():
+            run = self.raw("verify", project, "--build-dir", build, "--json", status=1)
+            proof = json.loads(run.stdout)
+            policy, *later = proof["stages"]
+            self.assertEqual(policy["details"], lint)
+            self.assertTrue(all(stage["status"] == "skipped" for stage in later))
+            return proof["inputs_sha256"]
+
+        baseline = fingerprint()
+        for name in inputs:
+            with self.subTest(path=name):
+                path = project / name
+                stamp = path.stat()
+                path.write_bytes(contents[:-1] + b"\xfe")
+                os.utime(path, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
+                try:
+                    self.assertNotEqual(fingerprint(), baseline)
+                finally:
+                    path.write_bytes(contents)
+        generated = build / "CMakeFiles"
+        generated.mkdir()
+        for name in ("compiler.c", "compiler.cpp", "library.map", "options.cmake"):
+            (generated / name).write_bytes(contents)
+        self.assertEqual(fingerprint(), baseline)
+        for sibling in (project / "src/output", project / "src/OUT"):
+            if sibling.exists() and sibling.samefile(build):
+                continue
+            sibling.mkdir()
+            source = sibling / "consumer.c"
+            source.write_bytes(contents)
+            self.assertNotEqual(fingerprint(), baseline)
+            source.unlink()
+            self.assertEqual(fingerprint(), baseline)
+
     def test_build_reports_protect_unrelated_files_and_avoid_explicit_collisions(self):
         project = self.root / "project"
         project.mkdir()

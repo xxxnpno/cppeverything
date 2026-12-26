@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.7.1 — 2026-12-26
+
+- Rebuild mixed C and C++ projects when a C source, export definition,
+  linker map or CMake input changes inside a scan root, even if its timestamp
+  stays the same. Keep generated files under the selected build directory
+  out of verification. The C++ policy still applies only to C++ inputs.
+- Test the generated native library against a same-size, same-timestamp
+  change in the C consumer. Require the named test to fail and the restored
+  version to pass.
+
 ## 0.7.0 — 2026-12-26
 
 - Compare source and compiler variants over balanced rounds. Recommend a

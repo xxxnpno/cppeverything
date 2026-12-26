@@ -429,7 +429,7 @@ auto check_source(std::string_view path, std::string_view source, bool allowed =
     });
     return findings;
 }
-auto lint(const fs::path& directory, Json* fingerprints = nullptr) -> Json {
+auto lint(const fs::path& directory, Json* fingerprints = nullptr, const fs::path* build = nullptr) -> Json {
     const auto root = resolved(directory);
     if (!fs::is_directory(root)) {
         throw std::invalid_argument("Project directory does not exist: " + path_text(root));
@@ -458,7 +458,17 @@ auto lint(const fs::path& directory, Json* fingerprints = nullptr) -> Json {
     const std::set<std::string> suffixes{".cpp", ".cppm", ".cc", ".cxx", ".ixx", ".h", ".hpp", ".hxx", ".hh"};
     const std::set<std::string> ignored{".git",  ".venv",  "__pycache__", "gcm.cache",
                                         "build", "vendor", "third_party"};
-    std::set<fs::path> files;
+    // Verification also depends on C, linker and CMake inputs. Keep these
+    // bytes in the same deterministic snapshot without applying C++ policy.
+    enum class Input { cpp, build_only };
+    std::map<fs::path, Input> files;
+    const bool nested_build =
+        build && within_resolved(*build, root) && !within_resolved(root, *build) && fs::is_directory(*build);
+    const auto generated = [&](const fs::path& path) {
+        // Windows also supports case-sensitive directories. A lexical match
+        // must agree with the physical path before we prune that subtree.
+        return nested_build && within_resolved(path, *build) && (!windows() || within(path, *build));
+    };
     for (const auto& value : roots.as_array()) {
         const auto folder = resolved(root / path_from(value.get<std::string>()));
         if (!within_resolved(folder, root) || !fs::is_directory(folder) || !tree.contains(folder)) {
@@ -467,7 +477,8 @@ auto lint(const fs::path& directory, Json* fingerprints = nullptr) -> Json {
         }
         // Check the configured prefix once. Prune ignored directory names
         // during descent instead of rechecking every ancestor for each file.
-        if (std::ranges::any_of(folder.lexically_relative(root), [&](const auto& component) {
+        if (generated(folder) ||
+            std::ranges::any_of(folder.lexically_relative(root), [&](const auto& component) {
                 return ignored.contains(path_text(component));
             })) {
             continue;
@@ -481,29 +492,34 @@ auto lint(const fs::path& directory, Json* fingerprints = nullptr) -> Json {
             }
             const auto kind = entry_kind(file);
             if (kind == EntryKind::directory) {
+                if (generated(file.path())) {
+                    iterator.disable_recursion_pending();
+                }
                 continue;
             }
             iterator.disable_recursion_pending();
-            if (kind == EntryKind::file && suffixes.contains(lower(path_text(file.path().extension())))) {
-                files.insert(file.path());
+            if (kind != EntryKind::file) {
+                continue;
+            }
+            const auto extension = lower(path_text(file.path().extension()));
+            if (suffixes.contains(extension)) {
+                files.emplace(file.path(), Input::cpp);
+            } else if (fingerprints &&
+                       (extension == ".c" || extension == ".def" || extension == ".map" ||
+                        extension == ".cmake" || file.path().filename() == "CMakeLists.txt")) {
+                files.emplace(file.path(), Input::build_only);
             }
         }
     }
     Json findings = Json::array(), boundaries = Json::array();
     bool ok = true;
     std::size_t scanned{};
-    for (const auto& file : files) {
+    for (const auto& [file, input] : files) {
         auto content = tree.read(file);
         if (!content) {
             continue;
         }
-        ++scanned;
         const auto path = path_text(file.lexically_relative(root));
-        const bool allowed = std::ranges::any_of(
-            boundaries_config, [&](const auto& pattern) -> bool { return glob_match(path, pattern); });
-        if (allowed) {
-            boundaries.push_back(path);
-        }
         auto& bytes = *content;
         if (fingerprints) {
             const auto digest = sha256(bytes);
@@ -511,6 +527,15 @@ auto lint(const fs::path& directory, Json* fingerprints = nullptr) -> Json {
                 throw std::runtime_error("Source changed before lint: " + path);
             }
             (*fingerprints)[path] = digest;
+        }
+        if (input == Input::build_only) {
+            continue;
+        }
+        ++scanned;
+        const bool allowed = std::ranges::any_of(
+            boundaries_config, [&](const auto& pattern) -> bool { return glob_match(path, pattern); });
+        if (allowed) {
+            boundaries.push_back(path);
         }
         for (auto& finding : check_source(path, normalize_text(std::move(bytes)), allowed).as_array()) {
             if (finding.at("severity").get<std::string>() == "error") {

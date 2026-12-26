@@ -64,11 +64,18 @@ Fix the cause, then rerun the affected profile. Keep compiler/flag artifacts in
 separate build directories; changed driver/frontend/library fingerprints fail
 profile reuse rather than quietly consuming old CMIs.
 
-Verification records the hashes of scanned sources and the top-level build and
-project configuration. A changed input, missing record or interrupted build
-triggers a clean rebuild in a reusable Ninja tree. Check the report's
-`clean_first` and `inputs_sha256` fields. Choose a fresh build directory for
-changes to untracked dependencies such as system headers and external libraries.
+`verify` hashes scanned C++ sources and the top-level build and project
+configuration. Within scan roots it also hashes `.c`, `.def`, `.map`, `.cmake`
+and `CMakeLists.txt` files. It tracks `cmake/native.cmake` even outside those
+roots. These additional inputs bypass C++ policy checks. The scan excludes
+the selected build directory, including a custom `--build-dir`.
+
+A changed input, missing record or interrupted build triggers a clean rebuild
+in a reusable Ninja tree. Check the report's `clean_first` and `inputs_sha256`
+fields. The digest does not cover every transitive dependency. Choose a fresh
+build directory when system headers, external libraries or other untracked
+dependencies change.
+
 Use new filenames for explicit `--output` and `--html` reports. The build directory
 keeps the most recent verification and CTest results. The verification record
 tracks its companion reports by content. If one has been edited, linked or

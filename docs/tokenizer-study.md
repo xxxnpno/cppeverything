@@ -7,7 +7,8 @@ We compared [0.6.0](https://github.com/xxxnpno/cppeverything/tree/a5daa8ba16dade
 with the [0.7.0 implementation](https://github.com/xxxnpno/cppeverything/tree/67627ac84b0632f880b4fe422e80c8eca1f5673a).
 The [raw samples](tokenizer-samples.json) include both sessions, linked
 function sizes and hashes for each platform. In the tables A is 0.6.0 and B
-is 0.7.0.
+is the measured 0.7.0 build. The linked addresses and timings below belong to
+that snapshot. Later builds, including 0.7.1, can differ.
 
 Across five inputs and two platforms, **median paired speedups ranged
 from 1.96× to 4.41×** for tokenization alone. The new implementation took

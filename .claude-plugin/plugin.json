@@ -1,6 +1,6 @@
 {
   "name": "cppeverything",
-  "version": "0.7.0",
+  "version": "0.7.1",
   "description": "Build and port C++26 with verified GCC features, inspect generated assembly and measure correct alternatives.",
   "author": { "name": "xxxnpno" },
   "repository": "https://github.com/xxxnpno/cppeverything",

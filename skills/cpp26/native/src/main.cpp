@@ -19,7 +19,7 @@ using cppe::Json;
 using cppe::parse;
 using cppe::positive_timeout;
 
-constexpr std::string_view version = "0.7.0";
+constexpr std::string_view version = "0.7.1";
 
 auto help(const Arguments& args) -> void {
     std::cout << "cppeverything " << version << " | Native C++26 toolkit\n\n"

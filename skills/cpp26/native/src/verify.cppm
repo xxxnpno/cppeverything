@@ -137,12 +137,12 @@ auto verify(const Context& context, const fs::path& directory, std::string_view 
     };
     Json stamps = benchmark_inputs ? *benchmark_inputs : Json::object();
     const SourceTree sources(root);
-    for (const auto name : {"cppe.toml", "CMakeLists.txt", "benchmark.cmake"}) {
+    for (const auto name : {"cppe.toml", "CMakeLists.txt", "benchmark.cmake", "cmake/native.cmake"}) {
         if (fs::is_regular_file(root / name) && !stamps.contains(name)) {
             stamps[name] = file_hash(root / name, &sources);
         }
     }
-    const auto policy = lint(root, &stamps);
+    const auto policy = lint(root, &stamps, &build);
     const auto digest = sha256(stamps.dump());
     report["inputs_sha256"] = digest;
     // Decide reuse before recording any new compiler or test results.

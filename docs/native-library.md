@@ -71,6 +71,12 @@ consumer, C++ consumer, exception adapter, function_ref and the Python binding s
 has nine test methods and runs all **76** independently expected corpus cases
 in-process, recording every case id/outcome in `native-binding.json`.
 
+The Debug regression changes the ABI version expected by `tests/c_consumer.c`
+from 1 to 2 while preserving the file size and modification time. It checks
+that `verify` detects the changed content, rebuilds cleanly and reports
+`native_c_consumer` as the only failing CTest. Restoring the original source
+and timestamp must restore the original input hash and pass all tests.
+
 Linux loads the selected GCC's libasan before Python for the instrumented test.
 Leak checking is disabled for that Python-host test to exclude interpreter
 allocations. The complete corpus also runs through the C ABI's C++ client with
