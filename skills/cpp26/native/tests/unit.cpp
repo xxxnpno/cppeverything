@@ -48,15 +48,16 @@ auto data_tests() -> void {
     require(toml.at("toolchain").at("required_features").size() == 2, "Full TOML array grammar");
     require(toml.at("toolchain").at("name").get<std::string>() == "two\nlines", "TOML multiline literal");
     rejects([]() -> void { static_cast<void>(cppe::parse_toml("a=1\na=2\n")); }, "Duplicate TOML key");
-    const auto junit = cppe::junit_summary(
-        "<?xml version='1.0'?><testsuite tests='7' failures='2' disabled='1'><testcase><system-out><![CDATA[a < "
-        "b]]></system-out></testcase></testsuite>");
+    const auto junit = cppe::junit_summary("<?xml version='1.0'?><testsuite tests='7' failures='2' "
+                                           "disabled='1'><testcase><system-out><![CDATA[a < "
+                                           "b]]></system-out></testcase></testsuite>");
     require(junit.at("tests").get<int>() == 7 && junit.at("failures").get<int>() == 2 &&
                 junit.at("errors").get<int>() == 0 && junit.at("disabled").get<int>() == 1,
             "JUnit XML counts and absent attributes");
     const auto runs = cppe::junit_summary(
         "<testsuite tests='3'><testcase name='gate' status='run'/><testcase name='other' status='run'/>"
-        "<testcase name='gate' status='disabled'/></testsuite>", "gate");
+        "<testcase name='gate' status='disabled'/></testsuite>",
+        "gate");
     require(runs.at("required_passes").get<int>() == 1, "Only executed contract tests count");
     rejects([]() -> void { static_cast<void>(cppe::junit_summary("<testsuite><testcase></testsuite>")); },
             "Malformed JUnit XML");
@@ -74,6 +75,13 @@ auto data_tests() -> void {
     require(cppe::glob_match("src/long/file.cpp", "src/*.cpp") &&
                 !cppe::glob_match("src/a.cpp", "src/[!a].cpp"),
             "Relative boundary glob semantics");
+    require(cppe::glob_match("src/abZ/λ].cpp", "s*r*/*[A-Z]/?[]].cpp") &&
+                cppe::glob_match("src/[.cpp", "src/[.cpp") &&
+                !cppe::glob_match("src/ζ.cpp", "src/[!α-ω].cpp") &&
+                cppe::glob_match("one/two/two.cpp", "*two*two.???") &&
+                !cppe::glob_match("src/aa.cpp", "src/*a?b*") &&
+                cppe::glob_match("src/main.cpp", std::string(50000, '*') + "main.cpp"),
+            "Backtrack over stars without recursion or a per-position map");
     const auto [diagnostic, truncated] = cppe::diagnostics(std::string(20000, 'x'), "cause: λ\n", 100);
     require(truncated && diagnostic.find("cause: λ") != diagnostic.npos,
             "Verbose stdout preserves the stderr cause");
@@ -107,10 +115,27 @@ auto data_tests() -> void {
         const bool expected = (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') ||
                               c == '_' || static_cast<unsigned char>(c) >= 128;
         require(cppe::word_byte(c) == expected, "Word classification over all 256 byte values");
+        require(cppe::space_byte(c) == std::string_view(" \t\r\n\v\f").contains(c),
+                "Whitespace classification over all 256 byte values");
     }
     const auto joined = cppe::sanitize_source("a\\\n\\\nb\nc");
     require(joined.code == "ab\nc" && joined.line_at(1) == 3 && joined.line_at(3) == 4,
             "Source mapping across spliced lines");
+    const auto physical = cppe::check_source(
+        "physical.cpp", "\v#define A 1\n\f%:define B 2\n// ignore \\ \t\n#include <ignored>\n"
+                        "using nam\\\v \r\nespace std;\n"
+                        "auto raw = R\"xyz(first)xy\\\nz\"\n#include <text>\n)xyz\";\n"
+                        "#define REAL 1\nexport import /* gap */ \"data.hpp\";\n_Pragma(\"once\")\n");
+    constexpr std::array expected_lines{1, 2, 5, 11, 12, 13};
+    constexpr std::array expected_rules{"CPPE001", "CPPE001", "CPPE003", "CPPE001", "CPPE007", "CPPE001"};
+    require(physical.size() == expected_lines.size(), "Directives, splicing and raw-string boundaries");
+    for (std::size_t index{}; index < physical.size(); ++index) {
+        require(physical[index].at("line").get<int>() == expected_lines[index] &&
+                    physical[index].at("rule").get<std::string>() == expected_rules[index],
+                "Report the original physical line for each lexical finding");
+    }
+    require(cppe::check_source("edge.cpp", "\v#pragma once\n_Pragma(\"once\")", true).empty(),
+            "Honor designated preprocessor boundaries");
     require(cppe::base64_decode(cppe::base64_encode(bytes)) == bytes, "All byte values survive base64");
     for (const auto invalid : {"====", "Zg===", "Zm8==", "Zm9v=", "A===", "AA=", "AAAA====", "Z g=="}) {
         rejects([&]() -> void { static_cast<void>(cppe::base64_decode(invalid)); }, "Strict base64 grammar");

@@ -25,34 +25,48 @@ constexpr auto byte_kinds = [] {
     for (const char c : std::string_view("/\"'RuUL")) {
         kinds[static_cast<unsigned char>(c)] |= 2;
     }
+    for (const char c : std::string_view(" \t\r\n\v\f")) {
+        kinds[static_cast<unsigned char>(c)] |= 4;
+    }
     return kinds;
 }();
 
 auto word_byte(char character) -> bool {
     return (byte_kinds[static_cast<unsigned char>(character)] & 1) != 0;
 }
+auto space_byte(char character) -> bool {
+    return (byte_kinds[static_cast<unsigned char>(character)] & 4) != 0;
+}
 auto sanitize_source(std::string_view source, bool keep_strings = false) -> Lexed {
     if (source.starts_with("\xef\xbb\xbf")) {
         source.remove_prefix(3);
     }
     Lexed result;
-    result.code.reserve(source.size());
-    for (std::size_t index{}; index < source.size(); ++index) {
-        if (source[index] == '\\' && index + 1 < source.size() &&
-            (source[index + 1] == '\n' || source[index + 1] == '\r')) {
-            ++index;
-            if (source[index] == '\r' && index + 1 < source.size() && source[index + 1] == '\n') {
-                ++index;
-            }
-            result.starts.push_back(result.code.size());
-            continue;
-        }
-        result.code += source[index];
-        if (source[index] == '\n') {
-            result.starts.push_back(result.code.size());
-        }
-    }
+    result.starts.reserve(1 + source.size() / 48);
     auto& code = result.code;
+    code.reserve(source.size());
+    std::vector<std::size_t> splices;
+    // Search for physical lines in bulk and copy uninterrupted spans once.
+    // C++23 permits horizontal whitespace between a backslash and the newline.
+    std::size_t begin{};
+    for (std::size_t line{}; line < source.size();) {
+        const auto newline = source.find('\n', line);
+        if (newline == source.npos) {
+            break;
+        }
+        auto end = newline;
+        while (end > line && space_byte(source[end - 1])) {
+            --end;
+        }
+        if (end > line && source[end - 1] == '\\') {
+            code.append(source.data() + begin, end - 1 - begin);
+            begin = newline + 1;
+            splices.push_back(code.size());
+        }
+        line = newline + 1;
+        result.starts.push_back(code.size() + (line - begin));
+    }
+    code.append(source.substr(begin));
     const auto mask = [&](std::size_t start, std::size_t end) -> void {
         for (auto index = start; index < end; ++index) {
             if (code[index] != '\n') {
@@ -66,13 +80,13 @@ auto sanitize_source(std::string_view source, bool keep_strings = false) -> Lexe
             continue;
         }
         const auto start = index;
-        if (code.compare(index, 2, "//") == 0) {
+        if (code[start] == '/' && code[start + 1] == '/') {
             const auto end = code.find('\n', index);
             index = end == code.npos ? code.size() : end;
-            mask(start, index);
+            std::fill_n(code.data() + start, index - start, ' ');
             continue;
         }
-        if (code.compare(index, 2, "/*") == 0) {
+        if (code[start] == '/' && code[start + 1] == '*') {
             const auto end = code.find("*/", index + 2);
             if (end != code.npos) {
                 index = end + 2;
@@ -88,11 +102,21 @@ auto sanitize_source(std::string_view source, bool keep_strings = false) -> Lexe
         }
         if (code[quote] == 'R' && code[quote + 1] == '"') {
             const auto raw = quote + 2;
-            const auto open = code.find('(', raw);
-            if (open != code.npos && open - raw <= 16 &&
-                code.substr(raw, open - raw).find_first_of(" ()\\\t\r\n") == code.npos) {
-                const auto close = ")" + code.substr(raw, open - raw) + '"';
-                const auto end = code.find(close, open + 1);
+            const auto prefix = std::string_view(code).substr(raw, 17);
+            const auto length = prefix.find('(');
+            const auto delimiter = prefix.substr(0, length);
+            if (length != prefix.npos && delimiter.find_first_of(" ()\\\t\v\f\r\n") == delimiter.npos) {
+                const auto close = ")" + std::string(delimiter) + '"';
+                auto end = code.find(close, raw + length + 1);
+                // A raw literal retains its physical spelling. A closing
+                // delimiter assembled by line splicing is part of its body.
+                while (end != code.npos && !splices.empty()) {
+                    const auto splice = std::ranges::upper_bound(splices, end);
+                    if (splice == splices.end() || *splice >= end + close.size()) {
+                        break;
+                    }
+                    end = code.find(close, end + 1);
+                }
                 if (end != code.npos) {
                     index = end + close.size();
                     if (!keep_strings) {
@@ -111,14 +135,17 @@ auto sanitize_source(std::string_view source, bool keep_strings = false) -> Lexe
                     ++end;
                     continue;
                 }
-                if (code[end] == '\n' && delimiter == '\'') {
+                if (code[end] == '\n') {
                     break;
                 }
                 if (code[end] == delimiter) {
                     ++end;
                     index = end;
                     if (!keep_strings) {
-                        mask(start, index);
+                        std::fill_n(code.data() + start, index - start, ' ');
+                        if (delimiter == '"' && quote == start) {
+                            code[start] = '"'; // A quoted import still has a header name.
+                        }
                     }
                     break;
                 }
@@ -132,84 +159,83 @@ auto sanitize_source(std::string_view source, bool keep_strings = false) -> Lexe
     return result;
 }
 
+// Return the number of pattern code points consumed by a single match.
+// '*' is handled by the caller. A dangling '[' denotes a literal character.
+auto match_atom(std::u32string_view pattern, char32_t value) -> std::size_t {
+    if (pattern.empty()) {
+        return 0;
+    }
+    if (pattern.front() != '[') {
+        return pattern.front() == '?' || pattern.front() == value ? 1 : 0;
+    }
+    const bool negate = pattern.starts_with(U"[!");
+    const std::size_t begin = negate ? 2 : 1;
+    const auto skip = begin < pattern.size() && pattern[begin] == ']' ? 1U : 0U;
+    const auto end = pattern.find(']', begin + skip);
+    if (end == pattern.npos) {
+        return value == '[' ? 1 : 0;
+    }
+    bool included{};
+    for (auto i = begin; i < end; ++i) {
+        if (i + 2 < end && pattern[i + 1] == '-') {
+            included = included || (value >= pattern[i] && value <= pattern[i + 2]);
+            i += 2;
+        } else {
+            included = included || value == pattern[i];
+        }
+    }
+    return included != negate ? end + 1 : 0;
+}
+
 auto glob_match(std::string_view raw_text, std::string_view raw_pattern) -> bool {
     if (raw_pattern.find_first_of("*?[") == raw_pattern.npos) {
         return raw_text == raw_pattern;
     }
-    // fnmatchcase semantics: '*' includes separators; backslash is literal.
+    // Like fnmatchcase, '*' includes separators and '?' consumes a Unicode
+    // scalar. Only the most recent star needs a retry position.
     const auto text = utf8_decode(raw_text), pattern = utf8_decode(raw_pattern);
-    std::map<std::pair<std::size_t, std::size_t>, bool> memo;
-    const auto match = [&](this auto&& self, std::size_t value, std::size_t token) -> bool {
-        const auto key = std::pair{value, token};
-        if (const auto found = memo.find(key); found != memo.end()) {
-            return found->second;
+    const std::u32string_view glob(pattern);
+    std::size_t value{}, token{}, retry{}, resume = glob.npos;
+    while (value < text.size()) {
+        if (token < glob.size() && glob[token] == '*') {
+            resume = ++token;
+            retry = value;
+        } else if (const auto count = match_atom(glob.substr(token), text[value])) {
+            token += count;
+            ++value;
+        } else if (resume != glob.npos) {
+            value = ++retry;
+            token = resume;
+        } else {
+            return false;
         }
-        bool result{};
-        if (token == pattern.size()) {
-            result = value == text.size();
-        } else if (pattern[token] == '*') {
-            result = self(value, token + 1) || (value < text.size() && self(value + 1, token));
-        } else if (value < text.size()) {
-            if (pattern[token] == '?') {
-                result = self(value + 1, token + 1);
-            } else if (pattern[token] == '[') {
-                auto end = token + 1;
-                const bool negate = end < pattern.size() && pattern[end] == '!';
-                if (negate) {
-                    ++end;
-                }
-                if (end < pattern.size() && pattern[end] == ']') {
-                    ++end;
-                }
-                end = pattern.find(']', end);
-                if (end == pattern.npos) {
-                    result = text[value] == '[' && self(value + 1, token + 1);
-                } else {
-                    bool included{};
-                    for (auto index = token + 1 + static_cast<std::size_t>(negate); index < end; ++index) {
-                        if (index + 2 < end && pattern[index + 1] == '-') {
-                            included = included ||
-                                       (text[value] >= pattern[index] && text[value] <= pattern[index + 2]);
-                            index += 2;
-                        } else {
-                            included = included || text[value] == pattern[index];
-                        }
-                    }
-                    result = included != negate && self(value + 1, end + 1);
-                }
-            } else {
-                result = text[value] == pattern[token] && self(value + 1, token + 1);
-            }
-        }
-        memo[key] = result;
-        return result;
-    };
-    return match(0, 0);
+    }
+    return glob.find_first_not_of('*', token) == glob.npos;
 }
-struct Token {
-    std::string_view text;
-    std::size_t offset;
-};
 
-auto lex(std::string_view code) -> std::vector<Token> {
-    std::vector<Token> tokens;
-    tokens.reserve(code.size() / 5);
-    for (std::size_t next{}; next < code.size();) {
+auto lex(std::string_view code) -> std::vector<std::string_view> {
+    std::vector<std::string_view> tokens;
+    // Reserve room for punctuation on short lines. Views borrow the sanitized
+    // input, so token offsets can be recovered only when a diagnostic needs one.
+    tokens.reserve(code.size() / 3 + 8);
+    const auto end = code.end();
+    for (auto next = code.begin(); next != end;) {
         const auto start = next;
-        const auto first = code[next++];
-        if (std::string_view(" \t\r\n\v\f").contains(first)) {
+        const auto first = *next++;
+        const auto kind = byte_kinds[static_cast<unsigned char>(first)];
+        if (kind & 4) {
             continue;
         }
-        if (word_byte(first)) {
-            while (next < code.size() && word_byte(code[next])) {
+        if (kind & 1) {
+            while (next != end && word_byte(*next)) {
                 ++next;
             }
-        } else if (first == ':' && next < code.size() && code[next] == ':') {
+        } else if (first == ':' && next != end && *next == ':') {
             ++next;
-        } else if (first == '.' && code.substr(next, 2) == "..") {
+        } else if (first == '.' && end - next >= 2 && next[0] == '.' && next[1] == '.') {
             next += 2;
         }
-        tokens.push_back({code.substr(start, next - start), start});
+        tokens.emplace_back(start, next);
     }
     return tokens;
 }
@@ -244,37 +270,34 @@ auto check_source(std::string_view path, std::string_view source, bool allowed =
     if (!allowed && (extension == ".h" || extension == ".hpp" || extension == ".hxx" || extension == ".hh")) {
         add(0, "CPPE002", "error", "Use a named module interface (.cppm) instead of a project header.");
     }
-    if (!allowed) {
-        for (std::size_t start{}; start < code.size();) {
-            const auto first = code.find_first_not_of(" \t", start);
-            if (first == code.npos) {
-                break;
-            }
-            if (code[first] == '#' || (code[first] == '%' && code[first + 1] == ':')) {
-                add(start, "CPPE001", "error",
-                    "Preprocessor directive in application code; use modules/constexpr or an explicit "
-                    "platform boundary.");
-            }
-            const auto end = code.find('\n', first);
-            if (end == code.npos) {
-                break;
-            }
-            start = end + 1;
-        }
-    }
-
     // One token pass for all rules. Word boundaries, spaces around :: and
     // comment masking are shared by every check. This is still a lexical policy.
     const auto tokens = lex(code);
     const auto at = [&](std::size_t index) -> std::string_view {
-        return index < tokens.size() ? tokens[index].text : std::string_view{};
+        return index < tokens.size() ? tokens[index] : std::string_view{};
+    };
+    const auto offset = [&](std::size_t index) {
+        return static_cast<std::size_t>(tokens[index].data() - code.data());
     };
     bool exported{};
     std::vector<std::size_t> angles;
     for (std::size_t i{}; i < tokens.size(); ++i) {
-        const auto [word, position] = tokens[i];
+        const auto word = tokens[i];
+        const auto position = offset(i);
         const auto previous = i ? at(i - 1) : std::string_view{};
-        if (word == "using" && at(i + 1) == "namespace" && at(i + 2) == "std" && at(i + 3) == ";") {
+        if (!allowed && (word == "#" || (word == "%" && code[position + 1] == ':'))) {
+            auto start = position;
+            while (start && code[start - 1] != '\n' && space_byte(code[start - 1])) {
+                --start;
+            }
+            if (!start || code[start - 1] == '\n') {
+                add(start, "CPPE001", "error",
+                    "Preprocessor directive in application code; use modules/constexpr or an explicit "
+                    "platform boundary.");
+            }
+        } else if (!allowed && word == "_Pragma" && at(i + 1) == "(") {
+            add(position, "CPPE001", "error", "Isolate _Pragma in an explicit platform boundary.");
+        } else if (word == "using" && at(i + 1) == "namespace" && at(i + 2) == "std" && at(i + 3) == ";") {
             add(position, "CPPE003", "warning", "Keep std names qualified, especially in module interfaces.");
         } else if (word == "new" || (word == "delete" && previous != "=") || word == "malloc" ||
                    word == "calloc" || word == "realloc" || word == "free") {
@@ -292,15 +315,15 @@ auto check_source(std::string_view path, std::string_view source, bool allowed =
                     "preserve necessary legacy interoperation.");
             } else if (previous == "return" && member == "move" && at(i + 3) == "(" &&
                        identifier(at(i + 4)) && at(i + 5) == ")" && at(i + 6) == ";") {
-                add(tokens[i - 1].offset, "CPPE011", "warning",
+                add(offset(i - 1), "CPPE011", "warning",
                     "Review return std::move(name): a returned local normally benefits from elision/implicit "
                     "move; do not rewrite intentional transfers blindly.");
             }
         } else if (word == "reinterpret_cast" && at(i + 1) == "<") {
             add(position, "CPPE006", "warning",
                 "Review representation, alignment and lifetime; isolate low-level boundaries.");
-        } else if (word == "import" && at(i + 1) == "<") {
-            add(previous == "export" ? tokens[i - 1].offset : position, "CPPE007", "error",
+        } else if (word == "import" && (at(i + 1) == "<" || at(i + 1) == "\"")) {
+            add(previous == "export" ? offset(i - 1) : position, "CPPE007", "error",
                 "Use import std or a named module; this CMake profile does not support header units.");
         } else if (word == "export" && at(i + 1) == "module" && identifier(at(i + 2))) {
             exported = true;
@@ -323,7 +346,7 @@ auto check_source(std::string_view path, std::string_view source, bool allowed =
                 }
                 const auto name = k + (at(k + 1) == "..." ? 2 : 1);
                 if (name < i && vague_parameter(at(name))) {
-                    add(tokens[name].offset, "CPPE009", "warning",
+                    add(offset(name), "CPPE009", "warning",
                         "Name template parameter '" + std::string(at(name)) +
                             "' by its role, such as Element, Range, Enum or ValueTypes.");
                 }
