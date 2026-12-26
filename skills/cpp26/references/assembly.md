@@ -92,8 +92,15 @@ sequence is required. Other correct lowerings exist.
 The JSON preserves artifact and selected-code SHA-256 values, tool identity,
 instruction bytes, offsets, mnemonic counts, direct back edges and the
 candidate-minus-baseline delta. The text diff normalizes direct targets
-inside the selected symbol. Named local labels can belong to the same
-function. The decoder uses declared symbol sizes when available. Linked
+inside the selected symbol. The comparison strips common leading and trailing
+instructions before aligning the middle. If that still requires over four
+million table entries, `comparison.diff_complete` is false. In this case
+`comparison.diff` contains a notice, and HTML shows both functions without
+highlighting individual changes. The counts, hashes and guards still use
+the full functions.
+
+Named local labels can belong to the same function. The decoder uses declared
+symbol sizes when available. Linked
 Windows x64 images often omit those sizes. For an exact match to the entry
 address, the decoder uses the [PE unwind table](https://learn.microsoft.com/en-us/cpp/build/exception-handling-x64#struct-runtime_function)
 from GNU objdump's private headers. It keeps in-range NOPs, excludes alignment

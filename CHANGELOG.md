@@ -13,6 +13,8 @@
   alignment and import stubs.
   Show the static size of each back-edge span, per-instruction LLVM estimates
   and resource pressure. Reject ambiguous paths and implicit repetitions.
+  Isolate small edits in large functions. Mark an incomplete comparison
+  explicitly when the remaining alignment would exceed the memory limit.
 - Use the native sweep to tune token storage and byte classification in the
   C++ linter. Use constant space for template depth. Add reproducible
   kernel and whole-tool benchmarks with the host CPU model. Improve
@@ -21,6 +23,7 @@
   Avoid repeated path resolution, skip recursive directory links and reject
   Windows junctions that would redirect an installation outside the project.
 - Protect explicit output files and record ownership of build reports.
+  Retry brief Windows sharing conflicts after checking for concurrent edits.
   **Upgrade** with a fresh `--build-dir` if an older tree has an untracked
   `ctest.xml`. Verification leaves those results intact.
 

@@ -363,7 +363,8 @@ auto instructions() -> void {
             "Overlapping ranges count their own calls and jumps through the final instruction");
     const auto relocated = assembly::decode(cppe::replace_all(std::string(body), "4017", "4057"), total);
     const auto comparison = assembly::compare(code, relocated);
-    require(comparison.at("diff").empty() && comparison.at("identical_bytes").get<bool>(),
+    require(comparison.at("diff_complete").get<bool>() && comparison.at("diff").empty() &&
+                comparison.at("identical_bytes").get<bool>(),
             "Relative local targets ignore load address");
     const auto checks = assembly::check_code(code, {{"add"},
                                                     {"call"},
@@ -412,6 +413,67 @@ auto instructions() -> void {
     rejects([&] { assembly::loop_source(internal, 1); }, "Reject internal control flow");
     require(cppe::html::escape("<b>&\"'") == "&lt;b&gt;&amp;&quot;&#39;",
             "Escape strings from disassembly and project data");
+}
+
+auto instruction_diffs() -> void {
+    using cppe::Strings;
+    const auto small =
+        assembly::instruction_diff({"push rax", "inc eax", "ret"}, {"push rax", "dec eax", "ret"});
+    require(small.complete && small.lines == Strings{"--- baseline", "+++ candidate", "@@ -1,3 +1,3 @@",
+                                                     " push rax", "-inc eax", "+dec eax", " ret"},
+            "Small diffs retain context and the original instruction counts");
+    const auto insertion = assembly::instruction_diff({"nop", "ret"}, {"nop", "nop", "ret"});
+    const auto deletion = assembly::instruction_diff({"nop", "nop", "ret"}, {"nop", "ret"});
+    require(insertion.complete && deletion.complete &&
+                insertion.lines ==
+                    Strings{"--- baseline", "+++ candidate", "@@ -1,2 +1,3 @@", " nop", "+nop", " ret"} &&
+                deletion.lines ==
+                    Strings{"--- baseline", "+++ candidate", "@@ -1,3 +1,2 @@", " nop", "-nop", " ret"},
+            "Common ends cannot overlap across a pure insertion or deletion");
+
+    const Strings before(5000, "nop");
+    auto after = before;
+    after[2500] = "pause";
+    const auto local = assembly::instruction_diff(before, after);
+    require(local.complete && local.lines.size() == 5004 && local.lines[2503] == "-nop" &&
+                local.lines[2504] == "+pause" && std::ranges::count(local.lines, std::string(" nop")) == 4999,
+            "A localized change in a large function highlights only the changed instruction");
+
+    const auto large = [](std::string_view instruction) {
+        std::string text = "0 <large>:\n 0: 90 nop\n";
+        for (std::size_t offset = 1; offset <= 2000; ++offset) {
+            text += " " + cppe::hex(offset, 1) + ": ";
+            text += instruction;
+            text += '\n';
+        }
+        text += " 7d1: c3 ret\n";
+        return assembly::decode(text, {"large", 2002});
+    };
+    auto baseline = large("f8 clc");
+    auto candidate = large("f9 stc");
+    candidate["artifact"] = Json{{"version", "GNU objdump"}, {"format", "elf64-x86-64"}};
+    Json report{{"kind", "assembly"},
+                {"ok", true},
+                {"timestamp_utc", ""},
+                {"checks", Json::array()},
+                {"comparison", assembly::compare(baseline, candidate)},
+                {"baseline", std::move(baseline)},
+                {"candidate", std::move(candidate)}};
+    const auto& comparison = report.at("comparison");
+    const auto lines = comparison.at("diff").get<Strings>();
+    require(!comparison.at("diff_complete").get<bool>() && !comparison.at("identical_bytes").get<bool>() &&
+                lines.size() == 1 && lines.front().contains("2000 baseline and 2000 candidate") &&
+                lines.front().contains("alignment limit"),
+            "Report the oversized middle explicitly without claiming all instructions changed");
+    cppe::TemporaryDirectory temporary("cppe-diff-");
+    cppe::Context context;
+    context.skill = temporary.path();
+    cppe::write_bytes(context.skill / "assets/assembly/assembly.css", "");
+    const auto page = cppe::html::render(context, report);
+    require(page.contains("alignment limit") && !page.contains("Baseline only") &&
+                !page.contains("Candidate only") && !page.contains("insn added") &&
+                !page.contains("insn removed") && page.contains(">clc</b>") && page.contains(">stc</b>"),
+            "Keep both unaligned listings visible without a misleading legend or highlights");
 }
 
 auto flags() -> void {
@@ -664,6 +726,7 @@ auto main() -> int {
         control_flow();
         repeated_strings();
         instructions();
+        instruction_diffs();
         timings();
         flags();
         tradeoffs();

@@ -223,7 +223,7 @@ def exercise(root: Path, args, evidence: dict) -> None:
                 and all(item["name"] and "\0" not in item["name"] for item in model["resources"]),
                 "Missing or unordered resource pressure")
         rendered = model_path.read_text(encoding="utf-8")
-        require(all(label in rendered for label in ("Resource pressure", "Back edges", "Cycles/op",
+        require(all(label in rendered for label in ("Resource pressure", "Back edges", "Cycles/op", "May load",
                                                     'href="#functionb')), "Missing LLVM detail in HTML")
 
     guard = run("timing_guard", *benchmark, "--max-bytes", "0", "--html", root / "guard.html", expected=1)

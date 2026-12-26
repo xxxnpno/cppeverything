@@ -194,46 +194,69 @@ auto listing(const Json& code) -> Strings {
     return result;
 }
 
-// Align by instruction, ignoring relocated local branch addresses. Bound the
-// dynamic-programming table even for very large generated functions.
-auto instruction_diff(const Strings& before, const Strings& after) -> Strings {
-    if (before == after) {
-        return {};
+struct InstructionDiff {
+    Strings lines;
+    bool complete;
+};
+
+// Match the common ends before allocating the alignment table. Keep them
+// in the output so listing indices still refer to the full functions.
+auto instruction_diff(const Strings& before, const Strings& after) -> InstructionDiff {
+    const auto overlap = std::min(before.size(), after.size());
+    std::size_t prefix{}, suffix{};
+    while (prefix < overlap && before[prefix] == after[prefix]) {
+        ++prefix;
     }
-    const auto height = before.size() + 1, width = after.size() + 1;
+    if (prefix == before.size() && prefix == after.size()) {
+        return {{}, true};
+    }
+    while (suffix < overlap - prefix &&
+           before[before.size() - 1 - suffix] == after[after.size() - 1 - suffix]) {
+        ++suffix;
+    }
+    const auto left = std::span(before).subspan(prefix, before.size() - prefix - suffix);
+    const auto right = std::span(after).subspan(prefix, after.size() - prefix - suffix);
+    const auto height = left.size() + 1, width = right.size() + 1;
+    const bool align = !left.empty() && !right.empty();
+    if (align && height > 4'000'000 / width) {
+        return {{"Instruction text differs. After matching " + std::to_string(prefix) + " leading and " +
+                 std::to_string(suffix) + " trailing instructions, the remaining " +
+                 std::to_string(left.size()) + " baseline and " + std::to_string(right.size()) +
+                 " candidate instructions exceed the alignment limit. No line-by-line diff is available."},
+                false};
+    }
     Strings result{"--- baseline", "+++ candidate",
                    "@@ -1," + std::to_string(before.size()) + " +1," + std::to_string(after.size()) + " @@"};
-    if (height > 4'000'000 / width) {
-        for (const auto& line : before) {
-            result.push_back("-" + line);
-        }
-        for (const auto& line : after) {
-            result.push_back("+" + line);
-        }
-        return result;
+    result.reserve(3 + std::max(before.size(), after.size()));
+    for (const auto& line : std::span(before).first(prefix)) {
+        result.push_back(" " + line);
     }
-    std::vector<std::uint32_t> lengths(height * width);
+    // Pure insertions and deletions need no table, regardless of length.
+    std::vector<std::uint32_t> lengths(align ? height * width : 0);
     const auto length = [&](std::size_t i, std::size_t j) -> std::uint32_t& {
         return lengths[i * width + j];
     };
-    for (auto i = before.size(); i-- > 0;) {
-        for (auto j = after.size(); j-- > 0;) {
-            length(i, j) = before[i] == after[j] ? 1 + length(i + 1, j + 1)
-                                                 : std::max(length(i + 1, j), length(i, j + 1));
+    for (auto i = left.size(); i-- > 0;) {
+        for (auto j = right.size(); j-- > 0;) {
+            length(i, j) =
+                left[i] == right[j] ? 1 + length(i + 1, j + 1) : std::max(length(i + 1, j), length(i, j + 1));
         }
     }
     std::size_t i{}, j{};
-    while (i < before.size() || j < after.size()) {
-        if (i < before.size() && j < after.size() && before[i] == after[j]) {
-            result.push_back(" " + before[i++]);
+    while (i < left.size() || j < right.size()) {
+        if (i < left.size() && j < right.size() && left[i] == right[j]) {
+            result.push_back(" " + left[i++]);
             ++j;
-        } else if (j == after.size() || (i < before.size() && length(i + 1, j) >= length(i, j + 1))) {
-            result.push_back("-" + before[i++]);
+        } else if (j == right.size() || (i < left.size() && length(i + 1, j) >= length(i, j + 1))) {
+            result.push_back("-" + left[i++]);
         } else {
-            result.push_back("+" + after[j++]);
+            result.push_back("+" + right[j++]);
         }
     }
-    return result;
+    for (const auto& line : std::span(before).last(suffix)) {
+        result.push_back(" " + line);
+    }
+    return {std::move(result), true};
 }
 
 auto compare(const Json& baseline, const Json& candidate) -> Json {
@@ -241,9 +264,11 @@ auto compare(const Json& baseline, const Json& candidate) -> Json {
     for (const auto& [key, value] : candidate.at("metrics").items()) {
         delta[key] = value.get<std::int64_t>() - baseline.at("metrics").at(key).get<std::int64_t>();
     }
+    const auto diff = instruction_diff(listing(baseline), listing(candidate));
     return {{"delta", std::move(delta)},
             {"identical_bytes", baseline.at("code_sha256") == candidate.at("code_sha256")},
-            {"diff", instruction_diff(listing(baseline), listing(candidate))}};
+            {"diff_complete", diff.complete},
+            {"diff", diff.lines}};
 }
 
 auto report(const Artifact& image, std::string_view query, const Checks& checks = {},

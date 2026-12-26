@@ -107,13 +107,13 @@ auto schedule_model(const Json& model, const std::string& id) -> std::string {
         }
         Strings effects;
         if (item.at("may_load").get<bool>()) {
-            effects.emplace_back("Load");
+            effects.emplace_back("May load");
         }
         if (item.at("may_store").get<bool>()) {
-            effects.emplace_back("Store");
+            effects.emplace_back("May store");
         }
         if (item.at("side_effects").get<bool>()) {
-            effects.emplace_back("Unmodeled");
+            effects.emplace_back("Unmodeled effects");
         }
         html += "<td>" + (effects.empty() ? "—" : join(effects, " · ")) + "</td></tr>";
     }
@@ -164,7 +164,7 @@ auto edge_table(const Json& part, const std::string& id) -> std::string {
 
 auto changes(const Json& report, bool candidate) -> std::set<std::size_t> {
     std::set<std::size_t> result;
-    if (!report.contains("comparison")) {
+    if (!report.contains("comparison") || !report.at("comparison").value("diff_complete", true)) {
         return result;
     }
     const auto diff = report.at("comparison").at("diff").get<Strings>();
@@ -234,9 +234,14 @@ auto instructions(const Json& report, const std::string& id) -> std::string {
             "<p class=note>Totals and checks include cold fragments. Each fragment has its own offsets.</p>";
     }
     if (paired) {
-        html += "<p class=note><span class=\"key removed\">Baseline only</span> <span class=\"key "
-                "added\">Candidate only</span> · Local branch destinations use relative offsets.</p><div "
-                "class=pair>";
+        const auto& comparison = report.at("comparison");
+        if (comparison.value("diff_complete", true)) {
+            html += "<p class=note><span class=\"key removed\">Baseline only</span> <span class=\"key "
+                    "added\">Candidate only</span> · Local branch destinations use relative offsets.</p>";
+        } else {
+            html += "<p class=note>" + escape(join(comparison.at("diff").get<Strings>(), "\n")) + "</p>";
+        }
+        html += "<div class=pair>";
         html += listing(report.at("baseline"), id + "a", changes(report, false), false);
     } else {
         html += "<div class=\"pair single\">";
