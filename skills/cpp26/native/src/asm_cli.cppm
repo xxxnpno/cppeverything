@@ -19,6 +19,10 @@ auto show_code(const Json& report, bool listing) -> void {
                   << metrics.at("instructions").dump() << " instructions, " << metrics.at("bytes").dump()
                   << " bytes, " << metrics.at("calls").dump() << " calls, "
                   << metrics.at("conditional_branches").dump() << " conditional branches\n";
+        if (code.value("extent_source", "") == "pe-pdata") {
+            std::cout << "  Windows x64 unwind range (.pdata), " << code.at("trailing_nop_bytes").dump()
+                      << " trailing alignment bytes excluded.\n";
+        }
         if (const auto parts = code.find("cold_fragments")) {
             std::cout << "  Entry " << code.at("entry_metrics").at("bytes").dump()
                       << " bytes. Total includes " << parts->size() << " cold fragment(s).\n";

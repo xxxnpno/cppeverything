@@ -104,6 +104,58 @@ auto partitions() -> void {
             "No guard bypass or false adjacency at fragment boundaries");
 }
 
+auto pe_boundaries() -> void {
+    constexpr std::string_view header = "The Function Table (interpreted .pdata section contents)\r\n"
+                                        "vma:\tBeginAddress\t EndAddress\t UnwindData\r\n";
+    const auto parse = [&](std::string_view rows) {
+        return assembly::pe_functions(std::string(header) + std::string(rows));
+    };
+    const auto ranges = parse(" 140004000:\t140001000 140001007 140005000\r\n"
+                              " 14000400c:\t140001020 140001022 140005004\r\n"
+                              "\r\nDump of .xdata\r\n 140005000 (rva: 5000): 140001000 - 140001007\r\n");
+    require(ranges.size() == 2 && ranges[1].begin == 0x140001020 && ranges[1].end == 0x140001022 &&
+                assembly::pe_functions("no table").empty(),
+            "Read absolute PE function ranges only from the unwind table");
+    rejects([&] { parse(""); }, "Missing PE records");
+    rejects([&] { parse("1: 100 110\n"); }, "Missing PE unwind address");
+    rejects([&] { parse("1: 100 100 123\n"); }, "Empty PE range");
+    rejects([&] { parse("1: 100 110 123\n2: 10f 120 456\n"); }, "Overlapping PE ranges");
+    rejects([&] { parse("1: 100 110 123\n2: 100 110 123\n"); }, "Duplicate PE entries");
+    constexpr std::string_view text = R"(140001000 <routine>:
+ 140001000: 90 nop
+140001001 <part>:
+ 140001001: e8 0a 00 00 00 call 140001010 <unwind>
+ 140001006: 90 nop
+ 140001007: 66 90 xchg ax,ax
+ 140001009: 90 nop
+14000100a <import>:
+ 14000100a: ff 25 01 00 00 00 jmp QWORD PTR [rip+0x1]
+140001010 <unwind>:
+ 140001010: ff 25 01 00 00 00 jmp QWORD PTR [rip+0x1]
+)";
+    const auto bounded = [&](std::string_view code) {
+        return assembly::decode(code, {"routine", 0}, nullptr, {}, ranges);
+    };
+    const auto result = bounded(text);
+    require(result.at("extent_source") == Json("pe-pdata") &&
+                result.at("metrics").at("instructions") == Json(3) &&
+                result.at("metrics").at("bytes") == Json(7) && result.at("metrics").at("calls") == Json(1) &&
+                result.at("metrics").at("jumps") == Json(0) && result.at("trailing_nop_bytes") == Json(3),
+            "Keep the in-range NOP after a non-returning call and exclude padding and import thunks");
+    const auto edit = [&](std::string_view from, std::string_view to) {
+        return bounded(cppe::replace_all(std::string(text), from, to));
+    };
+    rejects([&] { edit("66 90 xchg ax,ax", "66 91 xchg cx,ax"); }, "Unexpected post-range instruction");
+    rejects([&] { edit("140001010 <unwind>", "140001008 <bad>"); }, "Target in padding");
+    rejects([&] { edit("call 140001010", "jmp 14000100a"); }, "Jump to an untyped post-range label");
+    rejects([&] { bounded(text.substr(0, text.find(" 140001006:"))); }, "Truncated PE function");
+    rejects([&] { bounded("140001020 <routine>:\n 140001020: 48 89 c8 mov rax,rcx\n"); },
+            "PE range splits an instruction");
+    const auto leaf = bounded("140001030 <routine>:\n 140001030: c3 ret\n 140001031: 90 nop\n");
+    require(leaf.at("extent_source") == Json("disassembly") && leaf.at("metrics").at("bytes") == Json(1),
+            "An absent PE entry must not inherit another range");
+}
+
 auto local_labels() -> void {
     const auto table = assembly::symbol_table(R"(sample.o:     file format pe-x86-64
 [  2](sec  1)(fl 0x00)(ty   20)(scl   2) (nx 1) 0x0000000000000000 routine
@@ -607,6 +659,7 @@ auto main() -> int {
     try {
         symbols();
         partitions();
+        pe_boundaries();
         local_labels();
         control_flow();
         repeated_strings();

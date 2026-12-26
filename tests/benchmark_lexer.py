@@ -70,6 +70,21 @@ def prepare(lab):
     write("workload.txt", "".join(corpus()))
 
 
+def reserve_variants(lab):
+    """Keep the current lexer in trial zero. Change only the initial capacity."""
+    code = (lab / "src/total.cpp").read_text(encoding="utf-8")
+    current = "tokens.reserve(code.size() / 3 + 8);"
+    if code.count(current) != 1:
+        raise ValueError("Update the experiment for the current token reservation policy")
+    capacities = {"grow": "", "fifth": "code.size() / 5", "third": "code.size() / 3",
+                  "quarter_plus_8": "code.size() / 4 + 8", "half_plus_8": "code.size() / 2 + 8"}
+    for name, expr in capacities.items():
+        variant = lab / "variants" / f"{name}.cpp"
+        line = f"tokens.reserve({expr});" if expr else ""
+        variant.write_text(code.replace(current, line), encoding="utf-8", newline="\n")
+        yield variant
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, required=True, help="Fresh JSON report")
@@ -78,12 +93,19 @@ def main():
     parser.add_argument("--warmup", type=int, default=4)
     parser.add_argument("--cxx", default="g++")
     parser.add_argument("--objdump", default="objdump")
+    parser.add_argument("--reserve-sweep", action="store_true",
+                        help="Compare five capacity policies with the current lexer in six balanced rounds")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="cppe-lexer-") as temp:
         lab = Path(temp) / "tokenizer"
         prepare(lab)
-        invocation = command("asm", "bench", lab, "--cxx", args.cxx, "--objdump", args.objdump,
+        action = "sweep" if args.reserve_sweep else "bench"
+        invocation = command("asm", action, lab, "--cxx", args.cxx, "--objdump", args.objdump,
                              "--runs", args.runs, "--warmup", args.warmup, "--output", args.output)
+        if args.reserve_sweep:
+            invocation.extend(["--rounds", "6", "--min-gain", "3"])
+            for variant in reserve_variants(lab):
+                invocation.extend(["--variant", str(variant)])
         if args.html:
             invocation.extend(["--html", str(args.html)])
         return subprocess.run(invocation).returncode

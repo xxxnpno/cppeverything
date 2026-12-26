@@ -93,10 +93,16 @@ The JSON preserves artifact and selected-code SHA-256 values, tool identity,
 instruction bytes, offsets, mnemonic counts, direct back edges and the
 candidate-minus-baseline delta. The text diff normalizes direct targets
 inside the selected symbol. Named local labels can belong to the same
-function. The decoder follows contiguous instructions up to the symbol's
-size or the next typed function. COFF often lacks a function size. The
-decoder separates unreferenced trailing alignment NOPs after a return or
-jump. Review callees, ambiguous padding and split code on other toolchains.
+function. The decoder uses declared symbol sizes when available. Linked
+Windows x64 images often omit those sizes. For an exact match to the entry
+address, the decoder uses the [PE unwind table](https://learn.microsoft.com/en-us/cpp/build/exception-handling-x64#struct-runtime_function)
+from GNU objdump's private headers. It keeps in-range NOPs, excludes alignment
+after the range and checks for conflicting instructions. A function without
+an entry, such as a leaf or a relocatable COFF function, uses disassembly
+boundaries. In that case the decoder can separate unreferenced trailing
+alignment NOPs after a return or jump. Inspect `extent_source` in the JSON
+for the method used. Review callees, ambiguous padding and split code on
+other toolchains. A single unwind range need not cover a split procedure.
 Stripped images, truncated output and decode errors fail closed.
 
 Each `back_edges` entry includes `metrics` for the static range from the branch

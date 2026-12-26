@@ -160,6 +160,52 @@ export auto symbol_table(std::string_view text) -> Table {
     return result;
 }
 
+// GNU objdump -p prints linked x64 PE function ranges as virtual addresses.
+// The COFF symbol table instead uses section-relative offsets. Match the
+// disassembled entry address exactly, never the closest preceding record.
+export struct RuntimeFunction {
+    std::uint64_t begin{}, end{};
+};
+export auto pe_functions(std::string_view headers) -> std::vector<RuntimeFunction> {
+    std::vector<RuntimeFunction> result;
+    bool found{}, columns{};
+    for (auto line : headers | std::views::split('\n')) {
+        auto row = strip(std::string_view(line));
+        if (!found) {
+            found = row == "The Function Table (interpreted .pdata section contents)";
+            continue;
+        }
+        if (!columns) {
+            if (word(row) != "vma:" || word(row) != "BeginAddress" || word(row) != "EndAddress" ||
+                word(row) != "UnwindData" || !strip(row).empty()) {
+                throw std::invalid_argument("Unrecognized PE function table");
+            }
+            columns = true;
+            continue;
+        }
+        if (row.empty() || row.starts_with("Dump of .xdata")) {
+            break;
+        }
+        const auto address = word(row);
+        if (!address.ends_with(':')) {
+            throw std::invalid_argument("Invalid PE function record");
+        }
+        static_cast<void>(unsigned_number(address.substr(0, address.size() - 1), 16));
+        const auto begin = unsigned_number(word(row), 16);
+        const auto end = unsigned_number(word(row), 16);
+        const auto unwind = unsigned_number(word(row), 16);
+        if (end <= begin || !unwind || !strip(row).empty() ||
+            (!result.empty() && begin < result.back().end)) {
+            throw std::invalid_argument("Invalid or overlapping PE function ranges");
+        }
+        result.push_back({begin, end});
+    }
+    if (found && result.empty()) {
+        throw std::invalid_argument("Missing PE function records");
+    }
+    return result;
+}
+
 // GCC can put unlikely paths of one function in a separate ELF symbol.
 // Recognize only that partition convention. Other clones and overloads
 // remain distinct functions and require an unambiguous selection.
@@ -360,8 +406,12 @@ auto instruction(std::string_view line, std::uint64_t start, std::string& code) 
 }
 
 export auto decode(std::string_view text, const Symbol& symbol, std::string* concatenated = nullptr,
-                   std::span<const Symbol> functions = {}) -> Json {
+                   std::span<const Symbol> functions = {}, std::span<const RuntimeFunction> runtime = {})
+    -> Json {
     std::optional<std::uint64_t> base;
+    auto extent = symbol.size;
+    std::uint64_t pe_end{};
+    std::size_t padding{};
     bool pending_label{};
     std::vector<Instruction> instructions;
     std::size_t kept{};
@@ -383,17 +433,32 @@ export auto decode(std::string_view text, const Symbol& symbol, std::string* con
             if (!base) {
                 if (name == symbol.name) {
                     base = address;
+                    if (!extent && !runtime.empty()) {
+                        const auto range =
+                            std::ranges::lower_bound(runtime, address, {}, &RuntimeFunction::begin);
+                        if (range != runtime.end() && range->begin == address) {
+                            pe_end = range->end;
+                            extent = pe_end - address;
+                        }
+                    }
                 }
                 continue;
             }
             // A named label can introduce another basic block of the selected
             // function. COFF frequently has no size, so consult the function
             // table before deciding which labels end the disassembly.
-            if (symbol.size && code.size() == symbol.size) {
+            if (extent && code.size() - padding == extent) {
+                if (pe_end && !std::ranges::contains(functions, name, &Symbol::name) &&
+                    !std::ranges::binary_search(runtime, address, {}, &RuntimeFunction::begin) &&
+                    std::ranges::any_of(instructions, [&](const Instruction& item) {
+                        return item.kind != "call" && item.target == address;
+                    })) {
+                    throw std::invalid_argument("Branch to an untyped label beyond the PE function range");
+                }
                 break;
             }
             if (address < *base || address - *base != code.size() || name == symbol.name ||
-                (!symbol.size && functions.empty())) {
+                (!extent && functions.empty())) {
                 throw std::invalid_argument("Ambiguous label in disassembly of " + symbol.name);
             }
             if (std::ranges::contains(functions, name, &Symbol::name)) {
@@ -403,7 +468,7 @@ export auto decode(std::string_view text, const Symbol& symbol, std::string* con
             // alignment NOPs. Follow an unsized function across such a boundary
             // only when a branch reaches this block or a later one. A call to
             // the next symbol does not make the callee part of this function.
-            if (!symbol.size && ends_in_transfer()) {
+            if (!extent && ends_in_transfer()) {
                 const auto next = kept < instructions.size() ? *base + instructions[kept].offset : address;
                 if (furthest_branch < next) {
                     // A return on one path does not resolve an earlier indirect
@@ -426,7 +491,20 @@ export auto decode(std::string_view text, const Symbol& symbol, std::string* con
         if (row.starts_with("Disassembly of section ")) {
             break;
         }
+        if (pe_end && code.size() >= extent) {
+            // Objdump can continue across alignment up to an untyped import
+            // thunk. In Intel syntax the two-byte NOP may be xchg ax,ax.
+            const auto extra = instruction(row, *base, code);
+            if (extra.mnemonic != "nop" && !(extra.mnemonic == "xchg" && extra.bytes == "66 90")) {
+                throw std::invalid_argument("Unexpected code beyond the PE function range of " + symbol.name);
+            }
+            padding = code.size() - extent;
+            continue;
+        }
         instructions.push_back(instruction(row, *base, code));
+        if (pe_end && code.size() > extent) {
+            throw std::invalid_argument("PE function range ends inside an instruction of " + symbol.name);
+        }
         const auto& item = instructions.back();
         if (item.mnemonic != "nop") {
             kept = instructions.size();
@@ -443,15 +521,22 @@ export auto decode(std::string_view text, const Symbol& symbol, std::string* con
     if (pending_label) {
         throw std::invalid_argument("Missing instructions after local label in " + symbol.name);
     }
-    if (symbol.size && symbol.size != code.size()) {
+    if (padding) {
+        if (std::ranges::any_of(instructions, [&](const Instruction& item) {
+                return item.target && *item.target >= pe_end && *item.target - *base < code.size();
+            })) {
+            throw std::invalid_argument("Branch into padding beyond the PE function range");
+        }
+        code.resize(extent);
+    }
+    if (extent && extent != code.size()) {
         throw std::invalid_argument("Incomplete symbol " + symbol.name + ", expected " +
-                                    std::to_string(symbol.size) + " bytes, decoded " +
+                                    std::to_string(extent) + " bytes, decoded " +
                                     std::to_string(code.size()));
     }
 
-    // Only prune unreferenced terminal padding when the table omitted the size.
-    std::size_t padding{};
-    if (!symbol.size && kept < instructions.size() && ends_in_transfer()) {
+    // Infer padding only when neither symbol nor unwind information gives an extent.
+    if (!extent && kept < instructions.size() && ends_in_transfer()) {
         const auto offset = instructions[kept].offset;
         const auto targeted = [&](const Instruction& item) {
             return item.target && *item.target >= *base && *item.target - *base >= offset &&
@@ -515,6 +600,9 @@ export auto decode(std::string_view text, const Symbol& symbol, std::string* con
     }
     return {{"symbol", symbol.name},
             {"address", "0x" + hex(*base, 1)},
+            {"extent_source", pe_end        ? "pe-pdata"
+                              : symbol.size ? "symbol-size"
+                                            : "disassembly"},
             {"code_sha256", sha256(code)},
             {"trailing_nop_bytes", padding},
             {"back_edges", std::move(edges)},

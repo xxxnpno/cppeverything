@@ -9,14 +9,14 @@ import zipfile
 
 from native_cli import CLI, SKILL, ROOT
 
-BASE = "4b79dedad248f74666548dad4216079fca0c589e"
+CORPUS_REVISION = "4b79dedad248f74666548dad4216079fca0c589e"
 FILES = ["cppe.toml", "skills/cpp26/native/src", "skills/cpp26/native/tests",
          "skills/cpp26/assets", "tests/fixtures"]
 
 
 def corpus(path):
     # Read only tracked ordinary blobs in the pinned revision. No checkout or branch changes.
-    data = subprocess.check_output(["git", "archive", "--format=zip", BASE, "--", *FILES], cwd=ROOT)
+    data = subprocess.check_output(["git", "archive", "--format=zip", CORPUS_REVISION, "--", *FILES], cwd=ROOT)
     with zipfile.ZipFile(io.BytesIO(data)) as archive:
         for item in archive.infolist():
             if item.is_dir():
@@ -42,7 +42,7 @@ def synthetic(path):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--baseline", type=Path, required=True, help="Release cppe built from " + BASE)
+    parser.add_argument("--baseline", type=Path, required=True, help="Release cppe executable for comparison")
     parser.add_argument("--candidate", type=Path, default=CLI)
     parser.add_argument("--output", type=Path, required=True, help="Fresh location for the full JSON evidence")
     parser.add_argument("--html", type=Path, help="Fresh location for a standalone HTML comparison")

@@ -34,6 +34,7 @@ class Artifact {
     std::string digest_;
     std::string version_;
     Table table_;
+    std::vector<RuntimeFunction> runtime_;
 
     [[nodiscard]] auto read(Strings options) const -> std::string {
         Strings args{tool_, "-C", "-w"};
@@ -54,6 +55,9 @@ public:
             throw std::invalid_argument("Use GNU objdump from binutils");
         }
         table_ = symbol_table(read({"-f", "-t"}));
+        if (table_.format == "pei-x86-64") {
+            runtime_ = pe_functions(read({"-p"}));
+        }
     }
     [[nodiscard]] auto metadata() const -> Json {
         if (file_hash(path_) != digest_) {
@@ -83,7 +87,7 @@ public:
         const auto disassemble = [&](const Symbol& part) {
             const auto raw = read(
                 {"-M", "intel", "--insn-width=16", "--disassemble-zeroes", "--disassemble=" + part.name});
-            return decode(raw, part, cold.empty() ? nullptr : &bytes, table_.symbols);
+            return decode(raw, part, cold.empty() ? nullptr : &bytes, table_.symbols, runtime_);
         };
         auto result = disassemble(symbol);
         if (!cold.empty()) {

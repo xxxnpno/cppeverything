@@ -248,6 +248,9 @@ auto instructions(const Json& report, const std::string& id) -> std::string {
             html += "<p><code>" + field(*code, "symbol") + "</code></p><p><code>" +
                     field(*code, "code_sha256") + "</code></p><p class=note>" +
                     numeric(*code, "trailing_nop_bytes") + " trailing alignment bytes excluded</p>";
+            if (code->value("extent_source", "") == "pe-pdata") {
+                html += "<p class=note>Function range from the Windows x64 unwind table (.pdata).</p>";
+            }
             if (const auto cold = code->find("cold_fragments")) {
                 html += "<p class=note>Entry · " + numeric(code->at("entry_metrics"), "bytes") +
                         " bytes</p><p><code>" + field(*code, "entry_code_sha256") + "</code></p>";

@@ -9,6 +9,8 @@
   inactive contract tests, unintended compiler flags and unused candidate
   objects before publishing benchmark results.
 - Include GCC cold fragments and reachable local labels in assembly checks.
+  Use matching Windows x64 unwind ranges to distinguish linked code from
+  alignment and import stubs.
   Show the static size of each back-edge span, per-instruction LLVM estimates
   and resource pressure. Reject ambiguous paths and implicit repetitions.
 - Use the native sweep to tune token storage and byte classification in the
