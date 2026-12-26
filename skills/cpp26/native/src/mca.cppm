@@ -21,10 +21,111 @@ auto repeated_string(std::string_view bytes) -> bool {
     }
     return false;
 }
+
+auto nonnegative(const Json& value) -> double {
+    const auto number = value.get<double>();
+    if (!std::isfinite(number) || number < 0.) {
+        throw std::invalid_argument("Invalid llvm-mca scheduling metric");
+    }
+    return number;
+}
+
+auto instruction_metric(const Json& row, std::string_view key) -> Json {
+    const auto field = row.find(key);
+    if (!field || field->is_null()) {
+        return nullptr;
+    }
+    // InstructionInfoView writes a missing reciprocal throughput as zero.
+    // Zero latency, in contrast, is valid for instructions such as xor eax,eax.
+    if (key == "RThroughput") {
+        const auto cycles = nonnegative(*field);
+        return cycles == 0. ? Json(nullptr) : Json(cycles);
+    }
+    const auto value = field->get<std::int64_t>();
+    if (key == "Latency") {
+        // A negative scheduling latency can reach the unsigned JSON field.
+        if (value == -1 || value == std::numeric_limits<std::uint32_t>::max()) {
+            return nullptr;
+        }
+        return field->get<std::uint32_t>();
+    }
+    // MCSchedClassDesc reserves the top two 13-bit values for variant
+    // and invalid scheduling classes.
+    if (value == 8190 || value == 8191) {
+        return nullptr;
+    }
+    if (value < 0 || value > 8191) {
+        throw std::invalid_argument("Invalid llvm-mca micro-op count");
+    }
+    return value;
+}
+
+auto resource_name(std::string name) -> std::string {
+    // LLVM 19's PipelinePrinter appends a raw unit byte after the dot
+    // for multi-unit resources, e.g. Zn4Load followed by ".\u0000".
+    if (name.size() >= 3 && name[name.size() - 2] == '.' && static_cast<unsigned char>(name.back()) < 32) {
+        const auto unit = static_cast<unsigned char>(name.back());
+        name.pop_back();
+        name += std::to_string(unit);
+    }
+    if (name.empty() ||
+        name.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.-") !=
+            name.npos) {
+        throw std::invalid_argument("Invalid llvm-mca resource name");
+    }
+    return name;
+}
+
+auto resource_totals(const Json& target, const Json& region, std::size_t count) -> Json {
+    struct Resource {
+        std::string name;
+        double cycles{};
+        bool used{};
+    };
+    std::vector<Resource> resources;
+    std::set<std::string> names;
+    for (const auto& raw : target.at("Resources").as_array()) {
+        auto name = resource_name(raw.get<std::string>());
+        if (!names.insert(name).second) {
+            throw std::invalid_argument("Duplicate llvm-mca resource name");
+        }
+        resources.push_back({std::move(name)});
+    }
+    // ResourcePressureView emits a sparse matrix with one extra row.
+    // Row count already contains the average cycles per iteration.
+    std::set<std::pair<std::size_t, std::size_t>> seen;
+    for (const auto& row : region.at("ResourcePressureView").at("ResourcePressureInfo").as_array()) {
+        const auto index = row.at("InstructionIndex").get<std::size_t>();
+        const auto unit = row.at("ResourceIndex").get<std::size_t>();
+        const auto cycles = nonnegative(row.at("ResourceUsage"));
+        if (index > count || unit >= resources.size() || !seen.emplace(index, unit).second) {
+            throw std::invalid_argument("Invalid llvm-mca resource pressure index");
+        }
+        auto& resource = resources[unit];
+        if (index == count) {
+            resource.cycles = cycles;
+        } else if (cycles > 0.) {
+            resource.used = true;
+        }
+    }
+    std::ranges::sort(resources, [](const Resource& a, const Resource& b) {
+        return a.cycles == b.cycles ? a.name < b.name : a.cycles > b.cycles;
+    });
+    Json totals = Json::array();
+    for (const auto& resource : resources) {
+        if (resource.cycles > 0.) {
+            totals.push_back(Json{{"name", resource.name}, {"cycles", resource.cycles}});
+        } else if (resource.used) {
+            throw std::invalid_argument("Missing llvm-mca resource pressure total");
+        }
+    }
+    return totals;
+}
 }
 
 export namespace cppe::assembly {
-auto loop_source(const Json& code, int loop) -> std::pair<std::string, std::size_t> {
+auto loop_source(const Json& code, int loop, Json* selected = nullptr)
+    -> std::pair<std::string, std::size_t> {
     const auto& edges = code.at("back_edges");
     if (loop < 1 || static_cast<std::size_t>(loop) > edges.size()) {
         throw std::invalid_argument("Select a back edge from 1 through " + std::to_string(edges.size()) +
@@ -70,12 +171,53 @@ auto loop_source(const Json& code, int loop) -> std::pair<std::string, std::size
             throw std::invalid_argument("Unsupported operand in selected loop: " + line.substr(0, 120));
         }
         source += line + '\n';
+        if (selected) {
+            auto display = item.at("display").get<std::string>();
+            display = trim(display.substr(0, display.find_first_of("#<")));
+            selected->push_back(Json{{"offset", item.at("offset")}, {"asm", std::move(display)}});
+        }
         ++count;
     }
     if (!count) {
         throw std::invalid_argument("Selected loop contains no instructions");
     }
     return {source + ".Lexit:\n", count};
+}
+
+auto model_estimates(const Json& data, std::string_view cpu, Json selected) -> Json {
+    const auto& regions = data.at("CodeRegions").as_array();
+    if (regions.size() != 1) {
+        throw std::invalid_argument("Expected one llvm-mca region");
+    }
+    const auto& region = regions.front();
+    const auto& target = data.at("TargetInfo");
+    const auto& summary = region.at("SummaryView");
+    const auto& instructions = region.at("Instructions").as_array();
+    const auto& info = region.at("InstructionInfoView").at("InstructionList").as_array();
+    const auto count = selected.as_array().size();
+    if (!count || target.at("CPUName").get<std::string>() != cpu ||
+        summary.at("Iterations").get<int>() != 100 || instructions.size() != count || info.size() != count ||
+        summary.at("Instructions").get<std::size_t>() != count * 100 ||
+        nonnegative(summary.at("BlockRThroughput")) == 0.) {
+        throw std::invalid_argument("llvm-mca did not model the requested CPU and complete instruction path");
+    }
+    for (std::size_t i{}; i < count; ++i) {
+        const auto& row = info[i];
+        if (row.at("Instruction").get<std::size_t>() != i ||
+            trim(instructions[i].get<std::string>()).empty()) {
+            throw std::invalid_argument("Invalid llvm-mca instruction index or text");
+        }
+        auto& item = selected[i];
+        item["uops"] = instruction_metric(row, "NumMicroOpcodes");
+        item["latency"] = instruction_metric(row, "Latency");
+        item["throughput"] = instruction_metric(row, "RThroughput");
+        item["may_load"] = row.at("mayLoad").get<bool>();
+        item["may_store"] = row.at("mayStore").get<bool>();
+        item["side_effects"] = row.at("hasUnmodeledSideEffects").get<bool>();
+    }
+    return {{"summary", summary},
+            {"instructions", std::move(selected)},
+            {"resources", resource_totals(target, region, count)}};
 }
 
 auto model_loop(const Json& code, int loop, const std::string& cpu, std::string_view program, double timeout)
@@ -85,7 +227,8 @@ auto model_loop(const Json& code, int loop, const std::string& cpu, std::string_
             cpu.npos) {
         throw std::invalid_argument("Specify an explicit LLVM scheduling model such as skylake");
     }
-    const auto [source, count] = loop_source(code, loop);
+    auto selected = Json::array();
+    const auto source = loop_source(code, loop, &selected).first;
     const auto tool = path_text(tool_path(program));
     std::string version = "unknown";
     for (const auto& line : split(tool_output({tool, "--version"}, timeout), '\n')) {
@@ -94,35 +237,17 @@ auto model_loop(const Json& code, int loop, const std::string& cpu, std::string_
             break;
         }
     }
-    const Strings args{tool,
-                       "-mtriple=x86_64",
-                       "-mcpu=" + cpu,
-                       "-iterations=100",
-                       "-json",
-                       "-output-asm-variant=1",
-                       "-instruction-info=false",
-                       "-resource-pressure=false"};
-    const auto data = parse_json(tool_output(args, timeout, source));
-    const auto& regions = data.at("CodeRegions").as_array();
-    if (regions.size() != 1) {
-        throw std::invalid_argument("Expected one llvm-mca region");
-    }
-    const auto& region = regions.front();
-    const auto& summary = region.at("SummaryView");
-    if (data.at("TargetInfo").at("CPUName").get<std::string>() != cpu ||
-        summary.at("Iterations").get<int>() != 100 || region.at("Instructions").as_array().size() != count ||
-        summary.at("Instructions").get<std::size_t>() != count * 100 ||
-        summary.at("BlockRThroughput").get<double>() <= 0.) {
-        throw std::invalid_argument("llvm-mca did not model the requested CPU and complete instruction path");
-    }
-    return {{"tool", tool},
-            {"version", version},
-            {"command", args},
-            {"cpu", cpu},
-            {"loop", loop},
-            {"input", source},
-            {"summary", summary},
-            {"scope", "Scheduling estimate for one fall-through path with exits not taken. Excludes real "
-                      "branch prediction, cache misses and wall time."}};
+    const Strings args{tool,    "-mtriple=x86_64",       "-mcpu=" + cpu,           "-iterations=100",
+                       "-json", "-output-asm-variant=1", "-instruction-info=true", "-resource-pressure=true"};
+    auto result = model_estimates(parse_json(tool_output(args, timeout, source)), cpu, std::move(selected));
+    result["tool"] = tool;
+    result["version"] = version;
+    result["command"] = args;
+    result["cpu"] = cpu;
+    result["loop"] = loop;
+    result["input"] = source;
+    result["scope"] = "Scheduling estimate for one fall-through path with exits not taken. Excludes real "
+                      "branch prediction, cache misses and wall time. Verify ISA support separately.";
+    return result;
 }
 }

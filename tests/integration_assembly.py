@@ -157,6 +157,17 @@ def exercise(root: Path, args, evidence: dict) -> None:
     good = run("linked", *inspect, "--baseline-symbol", "bounds_total", *pinned)
     require(good["candidate"] == report["assembly"]["candidate"], "Measured and inspected code differ")
     require(good["comparison"]["diff"], "Missing before/after diff")
+    for edge in good["candidate"]["back_edges"]:
+        span = [item for item in good["candidate"]["instructions"]
+                if edge["start"] <= item["offset"] <= edge["end"]]
+        require(span and span[0]["offset"] == edge["start"] and span[-1]["offset"] == edge["end"]
+                and edge["metrics"] == {
+                    "bytes": sum(len(bytes.fromhex(item["bytes"])) for item in span),
+                    "instructions": len(span),
+                    "calls": sum(item["kind"] == "call" for item in span),
+                    "conditional_branches": sum(item["kind"] == "conditional" for item in span),
+                    "jumps": sum(item["kind"] == "jump" for item in span),
+                }, "Wrong back-edge instruction span")
     if args.expect_add_jo:
         # On the pinned GCC build each instantiation has a direct call inside
         # the repetition loop. Check the actual targets between clock reads.
@@ -187,8 +198,25 @@ def exercise(root: Path, args, evidence: dict) -> None:
     unit, = [c["output"] for c in report["compile_commands"] if Path(c["file"]).name == "total.cpp"]
     run("object", "asm", "inspect", unit, "--symbol", "checked_total", *flags, *pinned)
     if args.llvm_mca:
-        model = run("model", *inspect, "--mca-cpu", "skylake", "--loop", "1", "--llvm-mca", args.llvm_mca)
-        require(model["model"]["summary"]["Iterations"] == 100, "Incomplete LLVM model")
+        model_path = root / "model.html"
+        result = run("model", *inspect, "--mca-cpu", "skylake", "--loop", "1",
+                     "--llvm-mca", args.llvm_mca, "--html", model_path)
+        model = result["model"]
+        edge = result["candidate"]["back_edges"][0]
+        span = [item for item in result["candidate"]["instructions"]
+                if edge["start"] <= item["offset"] <= edge["end"]]
+        require(model["summary"]["Iterations"] == 100
+                and [(i["offset"], i["asm"]) for i in model["instructions"]] ==
+                    [(i["offset"], i["display"]) for i in span]
+                and len(span) * 100 == model["summary"]["Instructions"]
+                and any(i["may_load"] for i in model["instructions"]), "Incomplete LLVM model")
+        usage = [item["cycles"] for item in model["resources"]]
+        require(usage and usage == sorted(usage, reverse=True) and min(usage) > 0
+                and all(item["name"] and "\0" not in item["name"] for item in model["resources"]),
+                "Missing or unordered resource pressure")
+        rendered = model_path.read_text(encoding="utf-8")
+        require(all(label in rendered for label in ("Resource pressure", "Back edges", "Cycles/op",
+                                                    'href="#functionb')), "Missing LLVM detail in HTML")
 
     guard = run("timing_guard", *benchmark, "--max-bytes", "0", "--html", root / "guard.html", expected=1)
     require(guard["verification"]["ok"] and not guard["assembly"]["checks"][0]["ok"]

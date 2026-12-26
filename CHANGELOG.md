@@ -9,9 +9,11 @@
   inactive contract tests, unintended compiler flags and unused candidate
   objects before publishing benchmark results.
 - Include GCC cold fragments and reachable local labels in assembly checks.
-  Detect width-specific calls and reject ambiguous paths in loop models.
+  Show the static size of each back-edge span, per-instruction LLVM estimates
+  and resource pressure. Reject ambiguous paths and implicit repetitions.
 - Use the native sweep to tune token storage and byte classification in the
-  C++ linter. Add reproducible kernel and whole-tool benchmarks. Improve
+  C++ linter. Use constant space for template depth. Add reproducible
+  kernel and whole-tool benchmarks with the host CPU model. Improve
   handling of continued lines, raw strings, templates and module imports.
 - Protect explicit output files and record ownership of build reports.
   **Upgrade** with a fresh `--build-dir` if an older tree has an untracked

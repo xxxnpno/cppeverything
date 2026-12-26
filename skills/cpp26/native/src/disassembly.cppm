@@ -463,31 +463,48 @@ export auto decode(std::string_view text, const Symbol& symbol, std::string* con
             code.resize(offset);
         }
     }
-    std::set<std::uint64_t> offsets;
-    for (const auto& item : instructions) {
-        offsets.insert(item.offset);
-    }
     Json records = Json::array(), edges = Json::array(), histogram = Json::object();
+    records.as_array().reserve(instructions.size());
     std::map<std::string, std::size_t> counts;
-    std::size_t calls{}, jumps{}, branches{};
-    for (const auto& item : instructions) {
+    // The decoder has already verified strictly increasing offsets. Search
+    // that storage directly, then subtract prefix counts for overlapping
+    // back edges without walking the same instructions for every edge.
+    struct Totals {
+        std::size_t calls{}, jumps{}, branches{};
+    };
+    std::vector<Totals> before;
+    before.reserve(instructions.size());
+    Totals totals;
+    for (std::size_t index{}; index < instructions.size(); ++index) {
+        const auto& item = instructions[index];
+        before.push_back(totals);
+        totals.calls += item.kind == "call";
+        totals.jumps += item.kind == "jump";
+        totals.branches += item.kind == "conditional";
         Json row{{"offset", item.offset},     {"bytes", item.bytes}, {"asm", item.text},
                  {"mnemonic", item.mnemonic}, {"kind", item.kind},   {"display", item.text}};
         if (item.target) {
             const auto offset = *item.target - *base;
             row["target_offset"] = std::bit_cast<std::int64_t>(offset);
-            if (offsets.contains(offset)) {
+            const auto target = std::ranges::lower_bound(instructions, offset, {}, &Instruction::offset);
+            if (target != instructions.end() && target->offset == offset) {
                 const auto before_symbol = item.text.substr(0, item.text.find(" <"));
                 row["display"] = before_symbol.substr(0, before_symbol.rfind(' ')) + " +0x" + hex(offset, 1);
                 if (offset <= item.offset && (item.kind == "conditional" || item.kind == "jump")) {
-                    edges.push_back(Json{{"start", offset}, {"end", item.offset}});
+                    const auto first = static_cast<std::size_t>(target - instructions.begin());
+                    const auto end =
+                        index + 1 == instructions.size() ? code.size() : instructions[index + 1].offset;
+                    Json metrics{{"instructions", index + 1 - first},
+                                 {"bytes", end - offset},
+                                 {"calls", totals.calls - before[first].calls},
+                                 {"jumps", totals.jumps - before[first].jumps},
+                                 {"conditional_branches", totals.branches - before[first].branches}};
+                    edges.push_back(
+                        Json{{"start", offset}, {"end", item.offset}, {"metrics", std::move(metrics)}});
                 }
             }
         }
         ++counts[item.mnemonic];
-        calls += item.kind == "call";
-        jumps += item.kind == "jump";
-        branches += item.kind == "conditional";
         records.push_back(std::move(row));
     }
     for (const auto& [name, count] : counts) {
@@ -504,9 +521,9 @@ export auto decode(std::string_view text, const Symbol& symbol, std::string* con
             {"mnemonics", std::move(histogram)},
             {"metrics", Json{{"instructions", instructions.size()},
                              {"bytes", code.size()},
-                             {"calls", calls},
-                             {"conditional_branches", branches},
-                             {"jumps", jumps}}},
+                             {"calls", totals.calls},
+                             {"conditional_branches", totals.branches},
+                             {"jumps", totals.jumps}}},
             {"instructions", std::move(records)}};
 }
 }

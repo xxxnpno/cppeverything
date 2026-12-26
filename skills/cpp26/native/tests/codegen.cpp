@@ -285,8 +285,30 @@ auto instructions() -> void {
     require(padded.at("trailing_nop_bytes").get<int>() == 12 &&
                 padded.at("code_sha256") == code.at("code_sha256"),
             "Padding separated from exact byte fingerprint");
-    require(code.at("back_edges") == Json::array({Json{{"start", 0}, {"end", 5}}}),
-            "Only backward branches form edges");
+    const auto& edges = code.at("back_edges").as_array();
+    require(edges.size() == 1 && edges.front().at("start") == Json(0) && edges.front().at("end") == Json(5) &&
+                edges.front().at("metrics") == Json{{"instructions", 3},
+                                                    {"bytes", 7},
+                                                    {"calls", 0},
+                                                    {"jumps", 0},
+                                                    {"conditional_branches", 2}},
+            "The back-edge span includes the branch bytes and excludes the return");
+    const auto nested = assembly::decode(R"(0 <loops>:
+ 0: ff d0 call rax
+ 2: 90 nop
+ 3: 75 fd jne 2 <loops+2>
+ 5: eb f9 jmp 0 <loops>
+)",
+                                         {"loops", 7});
+    const auto& spans = nested.at("back_edges").as_array();
+    require(spans.size() == 2 &&
+                spans[0].at("metrics") == Json{{"instructions", 2},
+                                               {"bytes", 3},
+                                               {"calls", 0},
+                                               {"jumps", 0},
+                                               {"conditional_branches", 1}} &&
+                spans[1].at("metrics") == nested.at("metrics"),
+            "Overlapping ranges count their own calls and jumps through the final instruction");
     const auto relocated = assembly::decode(cppe::replace_all(std::string(body), "4017", "4057"), total);
     const auto comparison = assembly::compare(code, relocated);
     require(comparison.at("diff").empty() && comparison.at("identical_bytes").get<bool>(),

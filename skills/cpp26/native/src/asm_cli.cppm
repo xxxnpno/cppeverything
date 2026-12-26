@@ -47,8 +47,11 @@ auto show_code(const Json& report, bool listing) -> void {
         }
         int index{};
         for (const auto& edge : report.at("candidate").at("back_edges").as_array()) {
+            const auto& span = edge.at("metrics");
             std::cout << "  back edge " << ++index << "  +0x" << hex(edge.at("end").get<std::uint64_t>(), 1)
-                      << " -> +0x" << hex(edge.at("start").get<std::uint64_t>(), 1) << '\n';
+                      << " -> +0x" << hex(edge.at("start").get<std::uint64_t>(), 1) << "  static span "
+                      << span.at("instructions").dump() << " instructions, " << span.at("bytes").dump()
+                      << " bytes, " << span.at("calls").dump() << " calls\n";
         }
     }
     for (const auto& check : report.at("checks").as_array()) {
@@ -58,9 +61,27 @@ auto show_code(const Json& report, bool listing) -> void {
                   << check.value("count", check.value("actual", 0)) << ")\n";
     }
     if (const auto model = report.find("model")) {
+        const auto throughput = model->at("summary").at("BlockRThroughput").get<double>();
         std::cout << "  llvm-mca " << model->at("cpu").get<std::string>() << " loop "
-                  << model->at("loop").dump() << ", modeled reciprocal throughput "
-                  << model->at("summary").at("BlockRThroughput").dump() << " cycles per iteration\n";
+                  << model->at("loop").dump() << ", modeled reciprocal throughput " << throughput
+                  << (throughput == 1 ? " cycle" : " cycles") << " per iteration\n";
+        std::cout << "  offset    uops   latency   cycles/op   instruction\n";
+        for (const auto& item : model->at("instructions").as_array()) {
+            const auto value = [&](std::string_view key) {
+                return item.at(key).is_null() ? std::string("-") : item.at(key).dump();
+            };
+            std::cout << std::format(
+                "  +0x{:<6} {:>5} {:>9} {:>11}   {}\n", hex(item.at("offset").get<std::uint64_t>(), 2),
+                value("uops"), value("latency"), value("throughput"), item.at("asm").get<std::string>());
+        }
+        if (!model->at("resources").empty()) {
+            std::cout << "  Modeled resource pressure in cycles per iteration\n";
+            for (const auto& resource : model->at("resources").as_array()) {
+                std::cout << "    " << resource.at("name").get<std::string>() << "  "
+                          << resource.at("cycles").get<double>() << '\n';
+            }
+        }
+        std::cout << "  " << model->at("scope").get<std::string>() << '\n';
     }
     if (listing) {
         std::cout << "Static instruction counts do not measure elapsed time.\n";

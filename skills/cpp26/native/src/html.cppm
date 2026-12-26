@@ -80,13 +80,86 @@ auto metrics(const Json& report) -> std::string {
         }
         html += "</span>";
     }
-    if (const auto model = report.find("model")) {
-        html += "<div class=box><h3>LLVM scheduling estimate · " + field(*model, "cpu") + "</h3><p>Loop " +
-                numeric(*model, "loop") + " · " + numeric(model->at("summary"), "BlockRThroughput") +
-                " cycles per iteration (reciprocal throughput)</p><p class=note>" + field(*model, "scope") +
-                "</p></div>";
-    }
     return html + "</section>";
+}
+
+auto offset_link(const std::string& id, const Json& row, std::string_view key) -> std::string {
+    const auto offset = row.at(key).get<std::uint64_t>();
+    return "<a href=\"#" + id + std::to_string(offset) + "\">+0x" + hex(offset, 2) + "</a>";
+}
+
+auto schedule_model(const Json& model, const std::string& id) -> std::string {
+    const auto& summary = model.at("summary");
+    const auto throughput = summary.at("BlockRThroughput").get<double>();
+    std::string html =
+        "<section><h2>LLVM scheduling estimate · " + field(model, "cpu") + "</h2><p>Loop " +
+        numeric(model, "loop") + " · Reciprocal block throughput · <strong>" +
+        numeric(summary, "BlockRThroughput") + (throughput == 1 ? " cycle" : " cycles") +
+        " per iteration</strong></p><p class=note>" + field(model, "scope") +
+        "</p><div class=schedule><div class=scroll tabindex=0>"
+        "<table><thead><tr><th>Instruction</th><th>Micro-ops</th><th>Latency</th><th>Cycles/op</th>"
+        "<th>Effects</th></tr></thead><tbody>";
+    for (const auto& item : model.at("instructions").as_array()) {
+        html += "<tr><td><code>" + offset_link(id, item, "offset") + " &nbsp;" + field(item, "asm") +
+                "</code></td>";
+        for (const auto key : {"uops", "latency", "throughput"}) {
+            html += "<td>" + (item.at(key).is_null() ? "—" : numeric(item, key)) + "</td>";
+        }
+        Strings effects;
+        if (item.at("may_load").get<bool>()) {
+            effects.emplace_back("Load");
+        }
+        if (item.at("may_store").get<bool>()) {
+            effects.emplace_back("Store");
+        }
+        if (item.at("side_effects").get<bool>()) {
+            effects.emplace_back("Unmodeled");
+        }
+        html += "<td>" + (effects.empty() ? "—" : join(effects, " · ")) + "</td></tr>";
+    }
+    html += "</tbody></table></div>";
+    const auto& resources = model.at("resources").as_array();
+    if (!resources.empty()) {
+        html += "<div class=\"box pressure\"><h3>Resource pressure</h3>"
+                "<p class=note>Modeled cycles per iteration</p>";
+        const auto peak = resources.front().at("cycles").get<double>();
+        for (const auto& item : resources) {
+            const auto value = item.at("cycles").get<double>();
+            html += "<div class=row><code>" + field(item, "name") + "</code><strong>" + number(value) +
+                    "</strong></div><div class=track><div class=\"bar b\" style=\"width:" +
+                    number(100 * value / peak) + "%\"></div></div>";
+        }
+        html += "</div>";
+    }
+    html += "</div><p class=note>Latency is in cycles. Cycles/op is reciprocal throughput for independent "
+            "operations. ";
+    if (!resources.empty()) {
+        html += "Pressure bars are relative to the busiest resource. ";
+    }
+    return html + field(model, "version") + "</p></section>";
+}
+
+auto edge_table(const Json& part, const std::string& id) -> std::string {
+    const auto& edges = part.at("back_edges").as_array();
+    if (edges.empty()) {
+        return {};
+    }
+    std::string html =
+        "<details class=edges><summary>Back edges · " + std::to_string(edges.size()) +
+        "</summary><p class=note>Each row counts the static span from destination through branch. "
+        "Spans can overlap or include skipped instructions.</p><div class=scroll tabindex=0>"
+        "<table><thead><tr><th>Edge</th><th>Branch → target</th><th>Bytes</th><th>Instructions</th>"
+        "<th>Calls</th><th>Conditional</th><th>Jumps</th></tr></thead><tbody>";
+    std::size_t index{};
+    for (const auto& edge : edges) {
+        html += "<tr><td>" + std::to_string(++index) + "</td><td><code>" + offset_link(id, edge, "end") +
+                " → " + offset_link(id, edge, "start") + "</code></td>";
+        for (const auto key : {"bytes", "instructions", "calls", "conditional_branches", "jumps"}) {
+            html += "<td>" + numeric(edge.at("metrics"), key) + "</td>";
+        }
+        html += "</tr>";
+    }
+    return html + "</tbody></table></div></details>";
 }
 
 auto changes(const Json& report, bool candidate) -> std::set<std::size_t> {
@@ -115,11 +188,9 @@ auto listing(const Json& code, const std::string& id, const std::set<std::size_t
             escape(digest.substr(0, 16)) + "</small></div><div class=lines tabindex=0>";
     std::size_t position{};
     const auto append = [&](const Json& part, const std::string& prefix) {
+        html += edge_table(part, prefix);
         const auto& rows = part.at("instructions").as_array();
-        std::set<std::int64_t> offsets;
-        for (const auto& item : rows) {
-            offsets.insert(item.at("offset").get<std::int64_t>());
-        }
+        const auto address = [](const Json& row) { return row.at("offset").get<std::int64_t>(); };
         for (std::size_t index{}; index < rows.size(); ++index) {
             const auto& item = rows[index];
             const auto offset = item.at("offset").get<std::uint64_t>();
@@ -134,7 +205,7 @@ auto listing(const Json& code, const std::string& id, const std::set<std::size_t
             html += "\" id=\"" + prefix + std::to_string(offset) + "\" title=\"" + field(item, "bytes") +
                     "\"><span>+0x" + hex(offset, 2) + "</span><b>";
             const auto text = field(item, "display");
-            html += offsets.contains(target)
+            html += target >= 0 && std::ranges::binary_search(rows, target, {}, address)
                         ? "<a href=\"#" + prefix + std::to_string(target) + "\">" + text + "</a>"
                         : text;
             html += "</b></div>";
@@ -543,7 +614,11 @@ export auto render(const Context& context, const Json& report) -> std::string {
         title += name(candidate);
         subtitle =
             field(candidate.at("artifact"), "version") + " · " + field(candidate.at("artifact"), "format");
-        contents = metrics(report) + instructions(report, "function");
+        contents = metrics(report);
+        if (const auto model = report.find("model")) {
+            contents += schedule_model(*model, "functionb");
+        }
+        contents += instructions(report, "function");
     }
     const auto css = read_text(context.skill / "assets/assembly/assembly.css");
     const std::string status =

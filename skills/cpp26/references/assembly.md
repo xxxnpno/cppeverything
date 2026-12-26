@@ -96,7 +96,14 @@ inside the selected symbol. Named local labels can belong to the same
 function. The decoder follows contiguous instructions up to the symbol's
 size or the next typed function. COFF often lacks a function size. The
 decoder separates unreferenced trailing alignment NOPs after a return or
-jump. Review callees, ambiguous padding and split code on other toolchains. Stripped images, truncated output and decode errors fail closed.
+jump. Review callees, ambiguous padding and split code on other toolchains.
+Stripped images, truncated output and decode errors fail closed.
+
+Each `back_edges` entry includes `metrics` for the static range from the branch
+destination through the last byte of the branch. Both offsets are links in
+the HTML report. Use these counts to find a small loop in a large function.
+Ranges can overlap, include early exits or cover code skipped on the common
+path. A backward jump alone cannot establish that the region is a hot loop.
 
 ## Compare implementations on real inputs
 
@@ -267,9 +274,14 @@ whose prefixes would be lost during modeling. It also rejects repeated string
 operations such as `rep movsb` because LLVM can omit their implicit repetitions.
 Check the recorded input and verify that the target CPU supports its instructions.
 `--mca-cpu` selects a scheduling model without validating ISA support.
-Reciprocal throughput describes
-the scheduling model. Real branch prediction, cache misses and elapsed time
-need measurements. Do not model a whole multi-path function as one loop.
+In `model.instructions`, match each byte offset to the linked listing. Inspect
+the micro-op count, latency and reciprocal throughput in cycles per independent
+operation. Look for an expensive operation on a dependency chain or repeated
+loads competing for the same resources. `model.resources` lists average cycles
+per iteration on each active resource, busiest first. Resource usage can
+overlap. Adding the rows together does not predict elapsed time. Check the
+hardware counters and measure real inputs before choosing an implementation.
+Do not model a whole multi-path function as one loop.
 
 Global options for these commands include `--objdump PATH`, `--timeout`
 per subprocess, `--json` and `--output NEW_FILE`. The last two apply to

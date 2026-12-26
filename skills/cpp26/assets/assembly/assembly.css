@@ -43,6 +43,11 @@ code { font: 13px/1.6 var(--mono) }
 .grid { grid-template-columns: repeat(auto-fit, minmax(min(290px, 100%), 1fr)) }
 .pair { grid-template-columns: repeat(2, minmax(0, 1fr)) }
 .pair.single { grid-template-columns: minmax(0, 1fr) }
+.schedule { display: grid; grid-template-columns: minmax(0, 1fr) minmax(230px, 26%); gap: 14px; align-items: start }
+.schedule > div { max-height: 390px; overflow: auto; margin: 12px 0 }
+.schedule .pressure { padding: 14px 18px 6px; font-size: 13px }
+.pressure .track { height: 5px; margin: 1px 0 7px }
+.pressure .row { gap: 2px 6px }
 .box, details.panel, .scroll {
   border-radius: 12px;
   border: 1px solid var(--line);
@@ -83,6 +88,11 @@ tr:last-child td { border-bottom: 0 }
 .caption h3 { font: 600 16px/1.6 var(--mono) }
 .caption small { display: block; font-family: var(--mono) }
 .lines { padding: 10px 0; overflow: auto; max-height: 760px }
+.edges { padding: 0 12px 9px; font-size: 13px }
+.edges .scroll { max-height: 220px }
+.edges th, .edges td { font-size: 12px; padding: 7px 8px }
+.edges th { font-size: 10px; letter-spacing: .04em }
+.schedule .scroll:only-child { grid-column: 1 / -1 }
 .insn { display: grid; grid-template-columns: 61px minmax(0, 1fr); gap: 8px; padding: 2px 12px; font: 13px/1.56 var(--mono); overflow-wrap: anywhere }
 .insn span { color: #4a6672; user-select: none }
 .insn b { font-weight: 500; white-space: pre-wrap }
@@ -96,7 +106,10 @@ tr:last-child td { border-bottom: 0 }
 .error { border-left: 4px solid #bd5b30; background: #fff1e9; padding: 15px; margin: 15px 0; white-space: pre-wrap; overflow-wrap: anywhere }
 footer { border-top: 1px solid var(--line); margin-top: 32px; padding: 20px 0 36px }
 @media (max-width: 790px) {
-  .pair { grid-template-columns: minmax(0, 1fr) }
+  .pair, .schedule { grid-template-columns: minmax(0, 1fr) }
+  .schedule { gap: 0 }
+  .schedule > div { margin: 7px 0 }
+  .schedule td, .schedule th { padding: 7px 9px }
   .metrics { grid-template-columns: repeat(2, minmax(0, 1fr)) }
   .metric { font-size: 23px }
   .metric span { font-size: 17px }
@@ -109,6 +122,6 @@ footer { border-top: 1px solid var(--line); margin-top: 32px; padding: 20px 0 36
 @media print {
   header { color: #132d36; background: white }
   .brand, header p { color: #294d57 }
-  .lines, .scroll { max-height: none; overflow: visible }
+  .lines, .scroll, .schedule > div { max-height: none; overflow: visible }
   .insn, .grid .box { break-inside: avoid }
 }
